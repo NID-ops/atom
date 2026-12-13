@@ -1,6 +1,6 @@
 {
-  "version": "3.9.4",
+  "version": "3.9.5",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "sincronia: mostra o detalhe do erro e não trava mais por causa dos rascunhos"
+  "notes": "celular: o aviso de atualização não fica mais escondido atrás do menu"
 }

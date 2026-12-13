@@ -2384,8 +2384,9 @@ async function checkUpdateCap(manual){
   try {
     const info = await (await fetch(UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store' })).json();
     if (info && info.apk && /^https:\/\/github\.com\//.test(info.apk) && newer(info.version, APP_VERSION)){
-      updateInfo = info; showUpdateBar(); $('updGo').textContent = 'Baixar';
-      if (manual) $('dlgSettings').close();
+      updateInfo = info; $('updGo').textContent = 'Baixar';
+      if (manual){ $('dlgSettings').close(); $('app').classList.remove('show-side'); }
+      showUpdateBar();
     } else if (manual) toast('Você já está na versão mais nova (' + APP_VERSION + ')');
   } catch(e){ if (manual) toast('Não consegui verificar agora. Confira a internet.'); }
 }
@@ -2405,6 +2406,8 @@ async function checkUpdate(manual){
 }
 function showUpdateBar(){
   const bar = $('updbar'); if (!updateInfo) return;
+  // no celular o menu lateral cobre a tela toda: se ele estiver aberto, a faixa ficaria escondida atrás dele
+  if ($('app').classList.contains('show-side')) toast('Nova versão do Atom: ' + updateInfo.version + '. Feche o menu para ver o botão de baixar.');
   bar.querySelector('.ut').innerHTML = '<b>Nova versão do Atom: ' + esc(updateInfo.version) + '</b>' + (updateInfo.notes ? ' · ' + esc(updateInfo.notes) : '');
   bar.hidden = false;
 }

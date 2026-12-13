@@ -3,7 +3,7 @@ apply plugin: 'com.android.application'
 def ksProps = new Properties()
 def ksFile = file('keystore.properties')
 if (ksFile.exists()) { ksProps.load(new FileInputStream(ksFile)) }
-def atomVersionName = System.getenv('ATOM_VERSION') ?: '3.9.4'
+def atomVersionName = System.getenv('ATOM_VERSION') ?: '3.9.5'
 def atomVersionParts = atomVersionName.tokenize('.').collect { it.toInteger() }
 def atomVersionCode = atomVersionParts[0] * 10000 + atomVersionParts[1] * 100 + atomVersionParts[2]
 
