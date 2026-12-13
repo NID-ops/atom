@@ -14,6 +14,7 @@
       <img src="icons/atom-anim.svg" alt="">
       <div id="appTitle">Atom</div>
       <button class="ibtn" id="btnNew" title="Novo tema ou categoria"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="ibtn sync off" id="btnSync" title="Sincronia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9.5a4.3 4.3 0 0 1-1 8.5H7Z"/></svg></button>
       <button class="ibtn" id="btnTheme" title="Tema claro ou escuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg></button>
       <button class="ibtn" id="btnSettings" title="Configurações"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
     </div>
@@ -93,11 +94,25 @@
       <small>Dica: com o app "Google Drive para computador" instalado, escolha uma pasta dentro de "Meu Drive" (geralmente no disco G:). Assim as notas sincronizam sozinhas entre os seus computadores. Texto ocupa quase nada: mil notas dão menos de 1 MB. Uma cópia de segurança é feita todo dia na subpasta "backups".</small>
     </div>
     <label class="check native-only"><input type="checkbox" id="setTray"><div><b>Continuar aberto ao fechar a janela</b><small>O Atom fica perto do relógio do Windows e reabre com um clique, como o WhatsApp. Para sair de vez, clique com o botão direito no ícone de lá e escolha Sair.</small></div></label>
+    <div class="field"><span>Sincronizar entre PC e celular (GitHub, criptografado)</span>
+      <div id="syncOffBox">
+        <label class="field sm"><span>Repositório privado</span><input type="text" id="syncRepo" placeholder="NID-ops/atom-notas" autocomplete="off" spellcheck="false"></label>
+        <label class="field sm"><span>Chave de acesso do GitHub</span><input type="password" id="syncToken" placeholder="github_pat_..." autocomplete="off"></label>
+        <label class="field sm"><span>Senha de criptografia</span><input type="password" id="syncPass" autocomplete="new-password"></label>
+        <label class="field sm" id="syncPass2Row" hidden><span>Repita a senha</span><input type="password" id="syncPass2" autocomplete="new-password"></label>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="btnSyncConnect">Conectar</button><span id="syncMsg" class="syncmsg"></span></div>
+        <small>As notas são embaralhadas com a sua senha antes de sair deste aparelho: no GitHub ninguém consegue ler. Use a mesma senha em todos os aparelhos. Se esquecer a senha, a cópia da nuvem não pode ser aberta.</small>
+      </div>
+      <div id="syncOnBox" hidden>
+        <div class="syncstate" id="syncState"></div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="btnSyncNow">Sincronizar agora</button><button class="btn" id="btnSyncOff">Desligar neste aparelho</button></div>
+      </div>
+    </div>
     <div class="field"><span>Levar notas para outro aparelho ou guardar uma cópia</span>
       <div class="row"><button class="btn" id="btnExport">Exportar…</button><button class="btn" id="btnImport">Importar…</button></div>
       <small>Também importa o arquivo exportado pela versão antiga (o Caderno do navegador).</small>
     </div>
-    <div class="row native-only" style="margin-top:16px;justify-content:flex-end"><button class="btn" id="btnCheckUpd">Procurar atualizações</button></div>
+    <div class="row upd-row" style="margin-top:16px;justify-content:flex-end"><button class="btn" id="btnCheckUpd">Procurar atualizações</button></div>
     <div class="ver" id="appVer"></div>
   </div>
 </dialog>

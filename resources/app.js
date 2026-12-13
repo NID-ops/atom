@@ -6,6 +6,7 @@
    ========================================================= */
 
 const NATIVE = typeof window.NL_OS !== 'undefined' && typeof window.Neutralino !== 'undefined';
+const IS_CAP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const $ = id => document.getElementById(id);
 const h = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -283,6 +284,12 @@ const NativeStore = {
     IMG.set(id, URL.createObjectURL(new Blob([buf], { type: mime })));
     return id;
   },
+  async putImage(id, buf){
+    await this.fs().writeBinaryFile(this.dataDir + '/imagens/' + id, buf);
+    IMG.set(id, URL.createObjectURL(new Blob([buf], { type: MIME[extOf(id)] || 'image/png' })));
+  },
+  async readLocal(name){ try { return await this.fs().readFile(this.base + '/' + name); } catch(e){ return null; } },
+  async writeLocal(name, txt){ try { await this.fs().writeFile(this.base + '/' + name, txt); } catch(e){} },
   async dailyBackup(){
     try {
       const d = new Date(), name = 'caderno-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
@@ -335,16 +342,69 @@ const WebStore = {
     try { this.db && this.db.transaction('imgs', 'readwrite').objectStore('imgs').put(dataURL, id); } catch(e){}
     return id;
   },
+  async putImage(id, buf){
+    const url = await blobToDataURL(new Blob([buf], { type: MIME[extOf(id)] || 'image/png' }));
+    IMG.set(id, url);
+    try { this.db && this.db.transaction('imgs', 'readwrite').objectStore('imgs').put(url, id); } catch(e){}
+  },
+  async readLocal(name){ return this.ls('atom.local.' + name); },
+  async writeLocal(name, txt){ this.ls('atom.local.' + name, txt); },
   async gc(){
     const used = usedImages();
     [...IMG.keys()].forEach(id => { if (!used.has(id)) { IMG.delete(id); try { this.db.transaction('imgs', 'readwrite').objectStore('imgs').delete(id); } catch(e){} } });
   },
   async externalChange(){ return false; }
 };
-const Store = NATIVE ? NativeStore : WebStore;
+// Android (Capacitor): arquivos na pasta privada do app
+const CapFS = () => window.Capacitor.Plugins.Filesystem;
+const CapStore = {
+  async read(path){ try { return (await CapFS().readFile({ path, directory: 'DATA', encoding: 'utf8' })).data; } catch(e){ return null; } },
+  async write(path, data){ await CapFS().writeFile({ path, directory: 'DATA', data, encoding: 'utf8', recursive: true }); },
+  async imgUrl(id){ const r = await CapFS().getUri({ path: 'atom/notas/imagens/' + id, directory: 'DATA' }); return window.Capacitor.convertFileSrc(r.uri); },
+  async init(){
+    try { Object.assign(settings, JSON.parse((await this.read('atom/config.json')) || '{}')); } catch(e){}
+    let s = null; try { s = JSON.parse(await this.read('atom/notas/caderno.json')); } catch(e){}
+    state = normalize(s);
+    await this.loadImages();
+    return !!s;
+  },
+  async loadImages(){
+    IMG.clear();
+    for (const id of usedImages()){ try { await CapFS().stat({ path: 'atom/notas/imagens/' + id, directory: 'DATA' }); IMG.set(id, await this.imgUrl(id)); } catch(e){} }
+  },
+  async writeState(){ await this.write('atom/notas/caderno.json', JSON.stringify(state)); },
+  async writeSettings(){ try { await this.write('atom/config.json', JSON.stringify(settings)); } catch(e){} },
+  async putB64(id, data){ await CapFS().writeFile({ path: 'atom/notas/imagens/' + id, directory: 'DATA', data, recursive: true }); IMG.set(id, await this.imgUrl(id)); },
+  async addImage(dataURL){ const id = 'img_' + uid() + '.' + (EXT[mimeOf(dataURL)] || 'png'); await this.putB64(id, dataURL.split(',')[1]); return id; },
+  async putImage(id, buf){ await this.putB64(id, b64(new Uint8Array(buf))); },
+  async readLocal(name){ return this.read('atom/' + name); },
+  async writeLocal(name, txt){ try { await this.write('atom/' + name, txt); } catch(e){} },
+  async gc(){
+    try {
+      const used = usedImages();
+      const r = await CapFS().readdir({ path: 'atom/notas/imagens', directory: 'DATA' });
+      for (const f of r.files){ const n = typeof f === 'string' ? f : f.name; if (/^img_/.test(n) && !used.has(n)) await CapFS().deleteFile({ path: 'atom/notas/imagens/' + n, directory: 'DATA' }); }
+    } catch(e){}
+  },
+  async externalChange(){ return false; }
+};
+const Store = NATIVE ? NativeStore : IS_CAP ? CapStore : WebStore;
+const TOUCH = matchMedia('(hover:none)').matches;
+let APP_VERSION = window.NL_APPVERSION || '';
+// Salvar um arquivo na pasta Documentos/Atom do celular
+async function capSaveFile(name, data, isBase64){
+  await CapFS().writeFile({ path: 'Atom/' + name, directory: 'DOCUMENTS', data, recursive: true, ...(isBase64 ? {} : { encoding: 'utf8' }) });
+  toast('Salvo em Documentos/Atom/' + name);
+}
+function openExternal(url){
+  if (NATIVE) Neutralino.os.open(url);
+  else if (IS_CAP) window.location.href = url;
+  else window.open(url, '_blank', 'noopener');
+}
 
 function save(){
   savePending = true;
+  if (typeof scheduleSync === 'function') scheduleSync();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 350);
 }
@@ -424,6 +484,8 @@ async function saveImage(src, id){
       if (!new RegExp('\\.' + ext + '$', 'i').test(path)) path += '.' + ext;
       await Neutralino.filesystem.writeBinaryFile(path, buf);
       toast('Imagem salva: ' + path.split(/[\\/]/).pop());
+    } else if (IS_CAP){
+      await capSaveFile(fname, b64(new Uint8Array(buf)), true);
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf])); a.download = fname;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -696,6 +758,11 @@ feed.addEventListener('click', e => {
   e.stopPropagation();
   msgAction(btn.dataset.act, card, btn);
 });
+feed.addEventListener('click', e => {
+  if (!TOUCH) return;
+  const gut = e.target.closest('.gut'); if (!gut) return;
+  const f = findCard(gut.closest('.msg').dataset.id); if (f) msgMenu({ x: e.clientX, y: e.clientY }, f.card);
+});
 feed.addEventListener('dblclick', e => {
   const msgEl = e.target.closest('.msg');
   if (!msgEl || e.target.closest('a,input,.spoiler,.tools,img,.edit-box')) return;
@@ -707,7 +774,7 @@ feed.addEventListener('contextmenu', e => {
   const msgEl = e.target.closest('.msg'); if (!msgEl || msgEl.classList.contains('editing')) return;
   if (e.target.closest('textarea')) return;
   const sel = getSelection();
-  if (sel && !sel.isCollapsed && msgEl.contains(sel.anchorNode)) return; // deixa copiar texto selecionado
+  if (!TOUCH && sel && !sel.isCollapsed && msgEl.contains(sel.anchorNode)) return; // deixa copiar texto selecionado
   e.preventDefault();
   const f = findCard(msgEl.dataset.id); if (f) msgMenu({ x: e.clientX, y: e.clientY }, f.card);
 });
@@ -797,7 +864,7 @@ function embedsHTML(card){
 const embedQueue = [], embedBusy = new Set();
 let embedRunning = 0;
 function ensureEmbeds(card){
-  if (!NATIVE || !card || !card.text) return;
+  if (!(NATIVE || IS_CAP) || !card || !card.text) return;
   const urls = urlsOf(card.text); if (!urls.length) return;
   card.embeds = card.embeds || {};
   urls.forEach(u => {
@@ -822,6 +889,14 @@ function pumpEmbeds(){
   }
 }
 async function fetchPreview(url){
+  if (IS_CAP){
+    try {
+      const r = await window.Capacitor.Plugins.CapacitorHttp.request({ url, method: 'GET', responseType: 'text', connectTimeout: 10000, readTimeout: 12000,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' } });
+      if (!r || r.status >= 400 || typeof r.data !== 'string') return null;
+      return parsePreview(r.data.slice(0, 800000), url);
+    } catch(e){ return null; }
+  }
   const fs = Neutralino.filesystem, dir = NativeStore.base + '/tmp';
   const id = uid(), cfg = dir + '/' + id + '.cfg', out = dir + '/' + id + '.html';
   try {
@@ -910,7 +985,7 @@ function editMsg(card){
   editing = { finish, id: card.id };
   ta.addEventListener('input', () => autosize(ta));
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); finish(true); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !TOUCH){ e.preventDefault(); finish(true); }
     else if (e.key === 'Escape'){ e.preventDefault(); finish(false); }
   });
   ta.addEventListener('blur', () => setTimeout(() => {
@@ -936,9 +1011,11 @@ function draftsPayload(){
 }
 function saveDrafts(now){
   clearTimeout(draftTimer);
+  if (typeof Sync !== 'undefined' && draftsPayload() !== Sync.lastDrafts){ Sync.draftsDirty = true; scheduleSync(); }
   const write = async () => {
     const txt = draftsPayload();
     if (NATIVE){ try { await Neutralino.filesystem.writeFile(draftsPath(), txt); draftsMtime = (await Neutralino.filesystem.getStats(draftsPath())).modifiedAt; } catch(e){} }
+    else if (IS_CAP){ try { await CapStore.write('atom/notas/rascunhos.json', txt); } catch(e){} }
     else { try { localStorage.setItem('atom.drafts', txt); } catch(e){} }
   };
   if (now) return write();
@@ -947,7 +1024,11 @@ function saveDrafts(now){
 async function loadDrafts(){
   let raw = null;
   if (NATIVE){ try { raw = await Neutralino.filesystem.readFile(draftsPath()); draftsMtime = (await Neutralino.filesystem.getStats(draftsPath())).modifiedAt; } catch(e){} }
+  else if (IS_CAP){ raw = await CapStore.read('atom/notas/rascunhos.json'); }
   else { try { raw = localStorage.getItem('atom.drafts'); } catch(e){} }
+  applyDraftsJSON(raw);
+}
+function applyDraftsJSON(raw){
   try {
     const o = JSON.parse(raw || '{}');
     Object.keys(drafts).forEach(k => delete drafts[k]);
@@ -981,7 +1062,7 @@ ta.addEventListener('paste', async e => {
   addPending(await addFiles(files));
 });
 ta.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !TOUCH){ e.preventDefault(); send(); }
   else if (e.key === 'ArrowUp' && !ta.value && !(pending[state.active] || []).length){
     const col = activeCol(), last = col.cards[col.cards.length - 1];
     if (last){ e.preventDefault(); editMsg(last); }
@@ -1721,7 +1802,9 @@ $('avatarIn').addEventListener('change', async () => {
 });
 $('btnAvatarDel').addEventListener('click', () => { state.avatar = ''; save(); drawAvatarSetting(); renderFeed({ keepScroll: true }); });
 $('btnSettings').addEventListener('click', () => {
-  $('appVer').textContent = 'Atom ' + (window.NL_APPVERSION || '');
+  drawSync(); syncMsg('');
+  $('appVer').textContent = 'Atom ' + APP_VERSION;
+  document.querySelectorAll('.upd-row').forEach(n => n.style.display = (NATIVE || IS_CAP) ? '' : 'none');
   drawAvatarSetting();
   $('setName').value = settings.name || '';
   $('setTray').checked = settings.tray !== false;
@@ -1773,6 +1856,8 @@ $('dlgExport').addEventListener('close', async () => {
     if (!/\.json$/i.test(path)) path += '.json';
     try { await Neutralino.filesystem.writeFile(path, payload); toast('Arquivo salvo: ' + path.split(/[\\/]/).pop()); }
     catch(e){ toast('Não consegui salvar o arquivo nesse lugar'); }
+  } else if (IS_CAP){
+    try { await capSaveFile(fname, payload, false); } catch(e){ toast('Não consegui salvar o arquivo'); }
   } else {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
@@ -1925,7 +2010,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="http"]'); if (!a) return;
   e.preventDefault();
-  if (NATIVE) Neutralino.os.open(a.href); else window.open(a.href, '_blank', 'noopener');
+  openExternal(a.href);
 });
 
 /* ---------------- Parte nativa: bandeja, janela única ---------------- */
@@ -2025,6 +2110,239 @@ async function nativeSetup(){
   });
 }
 
+/* ---------------- Sincronia criptografada pelo GitHub ----------------
+   Na nuvem (repositório privado) ficam só arquivos embaralhados:
+   atom.json (sal + teste da senha), notas.enc, rascunhos.enc, imagens/<id>.enc
+   Criptografia: AES-GCM 256, chave derivada da senha com PBKDF2-SHA256.     */
+var Sync = { busy: false, timer: null, key: null, lastAt: 0, err: '', draftsDirty: false, lastDrafts: null };
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = str => { const bin = atob(String(str).replace(/\s/g, '')); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const toBuf = u8 => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+const Crypt = {
+  async derive(pass, salt, iter){
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  },
+  importRaw: b => crypto.subtle.importKey('raw', unb64(b), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']),
+  async exportRaw(k){ return b64(new Uint8Array(await crypto.subtle.exportKey('raw', k))); },
+  async enc(k, u8){
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, u8));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
+  },
+  async dec(k, u8){ return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.subarray(0, 12) }, k, u8.subarray(12))); },
+  encText: (k, t) => Crypt.enc(k, new TextEncoder().encode(t)),
+  async decText(k, u8){ return new TextDecoder().decode(await Crypt.dec(k, u8)); }
+};
+function httpErr(r){ const e = new Error('HTTP ' + r.status); e.status = r.status; return e; }
+const GH = {
+  repo: () => (settings.sync || {}).repo,
+  async req(method, path, body, accept){
+    const url = ((settings.sync || {}).api || 'https://api.github.com') + '/repos/' + GH.repo() + (path ? '/contents/' + path.split('/').map(encodeURIComponent).join('/') : '');
+    const headers = { 'Authorization': 'Bearer ' + (settings.sync || {}).token, 'Accept': accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    if (body) headers['Content-Type'] = 'application/json';
+    return fetch(url + (method === 'GET' ? (url.includes('?') ? '&' : '?') + 't=' + Date.now() : ''), { method, cache: 'no-store', headers, body: body ? JSON.stringify(body) : undefined });
+  },
+  async meta(path){ const r = await GH.req('GET', path); if (r.status === 404) return null; if (!r.ok) throw httpErr(r); return r.json(); },
+  async bytes(path, m){
+    if (m && m.encoding === 'base64' && m.content) return unb64(m.content);
+    const r = await GH.req('GET', path, null, 'application/vnd.github.raw+json'); if (!r.ok) throw httpErr(r);
+    return new Uint8Array(await r.arrayBuffer());
+  },
+  async put(path, u8, sha, message){
+    const r = await GH.req('PUT', path, { message: message || 'Atom', content: b64(u8), ...(sha ? { sha } : {}) });
+    if (!r.ok) throw httpErr(r);
+    return (await r.json()).content.sha;
+  },
+  async list(dir){ const r = await GH.req('GET', dir); if (r.status === 404) return []; if (!r.ok) throw httpErr(r); const j = await r.json(); return Array.isArray(j) ? j : []; }
+};
+const stable = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((a, x) => (a[x] = v[x], a), {}) : v);
+const tsOf = x => Math.max(x.updated || 0, x.doneAt || 0, x.created || 0);
+function flatState(st){
+  return {
+    title: st.title, avatar: st.avatar || '',
+    categories: st.categories.map(c => ({ id: c.id, name: c.name, collapsed: !!c.collapsed })),
+    columns: st.columns.map(c => ({ id: c.id, name: c.name, color: c.color || '', cat: c.cat || null })),
+    cards: st.columns.flatMap(c => c.cards.map(k => ({ ...k, col: c.id }))),
+    tasks: st.tasks
+  };
+}
+function unflatState(f){
+  const cols = f.columns.map(c => ({ ...c, cards: [] }));
+  f.cards.forEach(k => { const { col, ...card } = k; const target = cols.find(c => c.id === col) || cols[0]; if (target) target.cards.push(card); });
+  cols.forEach(c => c.cards.sort((a, b) => (a.created || 0) - (b.created || 0)));
+  return normalize({ version: 3, title: f.title, avatar: f.avatar, categories: f.categories, columns: cols, tasks: f.tasks, active: state.active, view: state.view });
+}
+function mergeList(base, local, remote){
+  const B = new Map((base || []).map(x => [x.id, x])), L = new Map(local.map(x => [x.id, x])), R = new Map(remote.map(x => [x.id, x]));
+  const ids = [...L.keys()]; remote.forEach(x => { if (!L.has(x.id)) ids.push(x.id); });
+  const out = [];
+  for (const id of ids){
+    const b = B.get(id), l = L.get(id), r = R.get(id);
+    if (l && r){
+      const ls = stable(l), rs = stable(r), bs = b ? stable(b) : null;
+      if (ls === rs || rs === bs) out.push(l); else if (ls === bs) out.push(r); else out.push(tsOf(r) > tsOf(l) ? r : l);
+    } else if (l){ if (b && stable(l) === stable(b)) continue; out.push(l); }   // apagado no outro aparelho
+    else if (r){ if (b && stable(r) === stable(b)) continue; out.push(r); }     // apagado aqui
+  }
+  return out;
+}
+function merge3(base, local, remote){
+  base = base || { title: local.title, avatar: local.avatar, categories: [], columns: [], cards: [], tasks: [] };
+  const sc = k => stable(local[k]) !== stable(base[k]) ? local[k] : remote[k];
+  return { title: sc('title'), avatar: sc('avatar'),
+    categories: mergeList(base.categories, local.categories, remote.categories),
+    columns: mergeList(base.columns, local.columns, remote.columns),
+    cards: mergeList(base.cards, local.cards, remote.cards),
+    tasks: mergeList(base.tasks, local.tasks, remote.tasks) };
+}
+function imagesOf(f){ const set = new Set(); if (f.avatar) set.add(f.avatar); f.cards.forEach(k => (k.images || []).forEach(i => set.add(i))); return set; }
+const syncOn = () => !!(settings.sync && settings.sync.repo && settings.sync.token && settings.sync.key);
+const deviceLabel = () => settings.machineLabel || machineName || (IS_CAP ? 'celular' : 'computador');
+async function syncKey(){ if (!Sync.key) Sync.key = await Crypt.importRaw(settings.sync.key); return Sync.key; }
+function scheduleSync(ms){ if (!syncOn()) return; clearTimeout(Sync.timer); Sync.timer = setTimeout(() => syncNow(), ms == null ? 4000 : ms); }
+async function fetchMissingImages(f, key){
+  for (const id of imagesOf(f)){
+    if (IMG.has(id)) continue;
+    try { const m = await GH.meta('imagens/' + id + '.enc'); if (!m) continue; await Store.putImage(id, toBuf(await Crypt.dec(key, await GH.bytes('imagens/' + id + '.enc', m)))); } catch(e){}
+  }
+}
+async function uploadImages(f, key){
+  const S = settings.sync; const up = new Set(S.up || []); let remoteSet = null;
+  for (const id of imagesOf(f)){
+    if (up.has(id) || !IMG.has(id)) continue;
+    if (!remoteSet) remoteSet = new Set((await GH.list('imagens')).map(x => x.name));
+    if (!remoteSet.has(id + '.enc')){
+      const buf = new Uint8Array(await (await fetch(IMG.get(id))).arrayBuffer());
+      await GH.put('imagens/' + id + '.enc', await Crypt.enc(key, buf), null, 'Atom: imagem');
+    }
+    up.add(id);
+  }
+  S.up = [...up];
+}
+async function syncCycle(){
+  const key = await syncKey(), S = settings.sync;
+  await saveNow();
+  const m = await GH.meta('notas.enc');
+  let base = null; try { base = JSON.parse((await Store.readLocal('sync-base.json')) || 'null'); } catch(e){}
+  const local = flatState(state);
+  let remote = null;
+  if (m && (m.sha !== S.sha || !base)) remote = JSON.parse(await Crypt.decText(key, await GH.bytes('notas.enc', m)));
+  let merged = remote ? merge3(remote && m.sha === S.sha ? remote : base, local, remote) : local;
+  await fetchMissingImages(merged, key);
+  if (stable(merged) !== stable(local)){
+    state = unflatState(merged);
+    await Store.writeState();
+    if (!editing) renderAll({ keepScroll: true });
+    merged = flatState(state);
+  }
+  const remoteNow = remote || (m ? base : null);
+  let sha = m ? m.sha : null;
+  if (!remoteNow || stable(merged) !== stable(remoteNow)){
+    await uploadImages(merged, key);
+    sha = await GH.put('notas.enc', await Crypt.encText(key, JSON.stringify(merged)), sha, 'Atom: notas (' + deviceLabel() + ')');
+  }
+  S.sha = sha;
+  await Store.writeLocal('sync-base.json', JSON.stringify(merged));
+  // rascunhos
+  const dm = await GH.meta('rascunhos.enc');
+  if (Sync.draftsDirty){
+    const sent = draftsPayload();
+    S.dsha = await GH.put('rascunhos.enc', await Crypt.encText(key, sent), dm ? dm.sha : null, 'Atom: rascunhos');
+    Sync.lastDrafts = sent;
+    if (draftsPayload() === sent) Sync.draftsDirty = false;
+  } else if (dm && dm.sha !== S.dsha){
+    if (document.activeElement !== ta && document.activeElement !== $('taskIn')){
+      applyDraftsJSON(await Crypt.decText(key, await GH.bytes('rascunhos.enc', dm)));
+      loadDraft(); renderSidebar();
+      Sync.lastDrafts = draftsPayload(); saveDrafts();
+      S.dsha = dm.sha;
+    }
+  }
+  saveSettings();
+}
+async function syncNow(manual){
+  if (!syncOn() || Sync.busy) return;
+  Sync.busy = true; drawSync();
+  try {
+    for (let i = 0; i < 3; i++){
+      try { await syncCycle(); break; }
+      catch(e){ if ((e.status === 409 || e.status === 422) && i < 2) continue; throw e; }
+    }
+    Sync.lastAt = Date.now(); Sync.err = '';
+    if (manual) toast('Tudo sincronizado ✓');
+  } catch(e){
+    Sync.err = e.status === 401 ? 'A chave de acesso do GitHub não vale mais. Crie outra e conecte de novo.'
+      : e.status === 404 ? 'Não achei o repositório das notas.'
+      : e.status === 403 ? 'O GitHub recusou: a chave não tem permissão de escrita no repositório.'
+      : e.name === 'OperationError' ? 'A senha deste aparelho não abre as notas da nuvem.'
+      : 'Sem conexão com o GitHub agora. Tento de novo daqui a pouco.';
+    if (manual) toast(Sync.err);
+  } finally { Sync.busy = false; drawSync(); }
+}
+function drawSync(){
+  const b = $('btnSync'); if (!b) return;
+  const on = syncOn();
+  b.className = 'ibtn sync ' + (!on ? 'off' : Sync.busy ? 'busy' : Sync.err ? 'err' : 'ok');
+  b.title = !on ? 'Sincronia desligada (configure nas Configurações)' : Sync.busy ? 'Sincronizando…' : Sync.err ? Sync.err : Sync.lastAt ? 'Sincronizado às ' + hm(new Date(Sync.lastAt)) + ' · clique para sincronizar agora' : 'Sincronia ligada';
+  const st = $('syncState');
+  if (st) st.innerHTML = !on ? '' : Sync.busy ? '↻ Sincronizando…' : Sync.err ? '<span style="color:#ed4245">⚠ ' + esc(Sync.err) + '</span>' : Sync.lastAt ? '✓ Sincronizado às ' + hm(new Date(Sync.lastAt)) + ' com <b>' + esc(settings.sync.repo) + '</b>' : 'Ligada com <b>' + esc(settings.sync.repo) + '</b>';
+  if ($('syncOffBox')){ $('syncOffBox').hidden = on; $('syncOnBox').hidden = !on; }
+}
+function syncMsg(t, bad){ const m = $('syncMsg'); m.textContent = t || ''; m.style.color = bad ? '#ed4245' : 'var(--muted)'; }
+async function connectSync(){
+  const repo = $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+  const token = $('syncToken').value.trim(), pass = $('syncPass').value;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return syncMsg('Escreva o repositório como usuario/nome, por exemplo NID-ops/atom-notas.', true);
+  if (!token) return syncMsg('Cole a chave de acesso do GitHub.', true);
+  if (pass.length < 8) return syncMsg('Use uma senha de criptografia com pelo menos 8 caracteres.', true);
+  const btn = $('btnSyncConnect'); btn.disabled = true; btn.textContent = 'Conectando…'; syncMsg('');
+  const prev = settings.sync; const api = (prev && prev.api) || window.ATOM_TEST_API; settings.sync = { repo, token, api };
+  try {
+    const r = await GH.req('GET', null);
+    if (r.status === 401) throw Object.assign(new Error('Essa chave de acesso não funcionou. Confira se copiou ela inteira.'), { user: true });
+    if (r.status === 404) throw Object.assign(new Error('Não achei esse repositório, ou a chave não tem acesso a ele.'), { user: true });
+    if (!r.ok) throw httpErr(r);
+    const info = await r.json();
+    if (!info.private) throw Object.assign(new Error('Esse repositório está público. Por segurança, deixe ele privado no GitHub e tente de novo.'), { user: true });
+    if (info.permissions && info.permissions.push === false) throw Object.assign(new Error('A chave só tem permissão de leitura. Dê permissão de escrita em "Contents".'), { user: true });
+    const mf = await GH.meta('atom.json');
+    let key;
+    if (!mf){
+      if ($('syncPass2Row').hidden){ $('syncPass2Row').hidden = false; $('syncPass2').focus(); throw Object.assign(new Error('É a primeira vez neste repositório: repita a senha pra confirmar.'), { user: true, soft: true }); }
+      if ($('syncPass2').value !== pass) throw Object.assign(new Error('As duas senhas não estão iguais.'), { user: true });
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      key = await Crypt.derive(pass, salt, 310000);
+      const meta = { app: 'Atom', v: 1, aviso: 'Arquivos criptografados pelo Atom (AES-GCM). Sem a senha, não dá para ler.', kdf: 'PBKDF2-SHA256', iter: 310000, salt: b64(salt), check: b64(await Crypt.encText(key, 'atom-ok')) };
+      await GH.put('atom.json', new TextEncoder().encode(JSON.stringify(meta, null, 2)), null, 'Atom: cofre criado');
+    } else {
+      const meta = JSON.parse(new TextDecoder().decode(await GH.bytes('atom.json', mf)));
+      key = await Crypt.derive(pass, unb64(meta.salt), meta.iter || 310000);
+      let ok = false; try { ok = (await Crypt.decText(key, unb64(meta.check))) === 'atom-ok'; } catch(e){}
+      if (!ok) throw Object.assign(new Error('Senha errada: ela não abre as notas desse repositório.'), { user: true });
+    }
+    settings.sync = { repo, token, api, key: await Crypt.exportRaw(key), sha: null, dsha: null, up: [] };
+    Sync.key = key; Sync.err = ''; saveSettings();
+    await Store.writeLocal('sync-base.json', 'null');
+    $('syncToken').value = ''; $('syncPass').value = ''; $('syncPass2').value = ''; $('syncPass2Row').hidden = true;
+    drawSync();
+    await syncNow(true);
+  } catch(e){
+    settings.sync = prev;
+    syncMsg(e.user ? e.message : 'Não consegui falar com o GitHub agora. Confira a internet e tente de novo.', !e.soft);
+  } finally { btn.disabled = false; btn.textContent = 'Conectar'; drawSync(); }
+}
+$('btnSyncConnect').addEventListener('click', connectSync);
+$('btnSyncNow').addEventListener('click', () => syncNow(true));
+$('btnSyncOff').addEventListener('click', () => {
+  if (!confirm('Desligar a sincronia neste aparelho? As notas continuam aqui e na nuvem, só param de sincronizar.')) return;
+  settings.sync = null; Sync.key = null; Sync.err = ''; saveSettings(); drawSync();
+});
+$('btnSync').addEventListener('click', () => { if (syncOn()) syncNow(true); else { $('btnSettings').click(); setTimeout(() => $('syncRepo').focus(), 50); } });
+setInterval(() => syncNow(false), 60000);
+addEventListener('focus', () => scheduleSync(300));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+
 /* ---------------- Atualização automática (GitHub) ---------------- */
 const UPDATE_URL = 'https://raw.githubusercontent.com/NID-ops/atom/main/versao.json';
 let updateInfo = null, updating = false;
@@ -2037,17 +2355,27 @@ async function curlTo(url, out, maxTime){
   try { await Neutralino.os.execCommand('curl -sfL --max-time ' + (maxTime || 15) + ' -H "Cache-Control: no-cache" -o "' + out + '" -K "' + cfg + '"'); }
   finally { try { await fs.remove(cfg); } catch(e){} }
 }
+async function checkUpdateCap(manual){
+  try {
+    const info = await (await fetch(UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store' })).json();
+    if (info && info.apk && /^https:\/\/github\.com\//.test(info.apk) && newer(info.version, APP_VERSION)){
+      updateInfo = info; showUpdateBar(); $('updGo').textContent = 'Baixar';
+      if (manual) $('dlgSettings').close();
+    } else if (manual) toast('Você já está na versão mais nova (' + APP_VERSION + ')');
+  } catch(e){ if (manual) toast('Não consegui verificar agora. Confira a internet.'); }
+}
 async function checkUpdate(manual){
+  if (IS_CAP) return checkUpdateCap(manual);
   if (!NATIVE || updating) return;
   const out = NativeStore.base + '/tmp/versao.json';
   try {
     try { await Neutralino.filesystem.remove(out); } catch(e){}
     await curlTo(UPDATE_URL + '?t=' + Date.now(), out, 15);
     const info = JSON.parse(await Neutralino.filesystem.readFile(out));
-    if (info && info.version && info.url && /^https:\/\/(github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com)\//.test(info.url) && newer(info.version, NL_APPVERSION)){
+    if (info && info.version && info.url && /^https:\/\/(github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com)\//.test(info.url) && newer(info.version, APP_VERSION)){
       updateInfo = info; showUpdateBar();
       if (manual) $('dlgSettings').close();
-    } else if (manual) toast('Você já está na versão mais nova (' + NL_APPVERSION + ')');
+    } else if (manual) toast('Você já está na versão mais nova (' + APP_VERSION + ')');
   } catch(e){ if (manual) toast('Não consegui verificar agora. Confira a internet.'); }
 }
 function showUpdateBar(){
@@ -2056,6 +2384,7 @@ function showUpdateBar(){
   bar.hidden = false;
 }
 async function runUpdate(){
+  if (IS_CAP && updateInfo){ toast('Baixe o arquivo e toque nele para instalar por cima'); openExternal(updateInfo.apk); return; }
   if (!updateInfo || updating) return;
   updating = true;
   const bar = $('updbar'), btn = $('updGo');
@@ -2092,6 +2421,24 @@ async function init(){
     diag('single ok');
   }
   if (NATIVE){ try { machineName = (await Neutralino.os.getEnv('COMPUTERNAME')) || ''; } catch(e){} }
+  if (IS_CAP){
+    machineName = 'Celular';
+    const CapApp = window.Capacitor.Plugins.App;
+    try { APP_VERSION = (await CapApp.getInfo()).version; } catch(e){}
+    CapApp.addListener('backButton', () => {
+      if ($('lb').classList.contains('on')) return closeLightbox();
+      if (menu) return closeMenu();
+      const open = [...document.querySelectorAll('dialog[open]')];
+      if (open.length) return open[open.length - 1].close('');
+      if (editing) return editing.finish(false);
+      if (pinsEl.classList.contains('on')) return closePins();
+      if (!$('app').classList.contains('show-side')) return $('app').classList.add('show-side');
+      CapApp.minimizeApp();
+    });
+    CapApp.addListener('pause', () => { saveNow(); saveDrafts(true); });
+    CapApp.addListener('resume', () => { scheduleSync(300); checkUpdate(false); });
+    setTimeout(() => checkUpdate(false), 6000);
+  }
   let hadData = false;
   try { hadData = await Store.init(); await loadDrafts(); diag('store ok', NativeStore.dataDir, hadData); } catch(e){ diag('store fail', String(e && (e.message || e.code) || e)); state = normalize(null); }
   applyTheme();
@@ -2106,6 +2453,8 @@ async function init(){
     const hidden = (window.NL_ARGS || []).includes('--minimizado');
     if (!hidden) await showWin();
   }
+  drawSync();
+  if (syncOn()) setTimeout(() => syncNow(false), 1500);
   if (!matchMedia('(hover:none)').matches) ta.focus();
 }
 addEventListener('beforeunload', () => { if (savePending && !NATIVE) WebStore.writeState(); if (!NATIVE) { try { localStorage.setItem('atom.drafts', draftsPayload()); } catch(e){} } });

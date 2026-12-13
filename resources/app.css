@@ -47,6 +47,7 @@ svg{width:18px;height:18px;flex-shrink:0}
 /* ---------- Sidebar ---------- */
 .side{background:var(--side);display:flex;flex-direction:column;min-height:0}
 .side-top{display:flex;align-items:center;gap:4px;padding:0 6px 0 12px;height:52px;border-bottom:1px solid var(--line);flex-shrink:0}
+#btnTheme{display:none}
 .side-top img{width:26px;height:26px;border-radius:7px}
 .side-top img{margin-right:6px;width:30px!important;height:30px!important}
 .side-top .ibtn{width:28px;height:30px}
@@ -294,6 +295,16 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .db{padding:8px 20px 20px;max-height:74vh;overflow-y:auto}
 .field{display:block;margin:14px 0 0}
 .field > span{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.02em;margin-bottom:6px}
+.field input[type=password]{width:100%;border:0;background:var(--deep);border-radius:5px;padding:10px;outline:none;color:var(--ink);font:inherit}
+.field input[type=password]:focus{box-shadow:0 0 0 2px var(--accent)}
+.field.sm{margin-top:10px}
+.field.sm > span{font-size:11px}
+.syncmsg{font-size:13px;flex:1;min-width:0}
+.syncstate{padding:10px 12px;border-radius:6px;background:var(--side);font-size:13.5px}
+.ibtn.sync.ok{color:#7ef0c1}
+.ibtn.sync.err{color:#ed4245}
+.ibtn.sync.busy svg{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
 .field input[type=text]{width:100%;border:0;background:var(--deep);border-radius:5px;padding:10px;outline:none}
 .field input[type=text]:focus{box-shadow:0 0 0 2px var(--accent)}
 .field small{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
@@ -430,8 +441,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .top .back{display:grid}
   .top .sub{display:none}
   .top h1{flex:1}
-  .top-search{width:150px}
-  .top-search:focus-within{width:60vw}
+  .top-search{width:40px;min-width:40px;padding:0 11px;background:transparent}
+  .top-search:not(:focus-within) input{width:0;flex:0;padding:0}
+  .top-search:focus-within{width:62vw;background:var(--deep)}
+  .top .pinbtn,.top #btnHelp{width:36px}
   .msg{padding-right:12px;grid-template-columns:48px 1fr}
   .gut img{width:36px;height:36px}
   .welcome{padding-left:16px}
@@ -441,6 +454,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .composer{padding-bottom:12px}
 }
 @media (hover:none){
+  .msg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   .msg:hover .tools{display:none}
+  .msg:hover{background:transparent}
   .chan .more{display:grid}
 }

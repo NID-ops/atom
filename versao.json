@@ -1,5 +1,6 @@
 {
-  "version": "3.8.1",
+  "version": "3.9.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
-  "notes": "o rascunho agora fica salvo e vai junto pelo Google Drive"
+  "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
+  "notes": "sincronia criptografada entre PC e celular"
 }
