@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2a25"/><stop offset="1" stop-color="#151310"/></linearGradient>
+<radialGradient id="nu" cx=".38" cy=".35" r=".75"><stop offset="0" stop-color="#ffb199"/><stop offset=".55" stop-color="#e8694c"/><stop offset="1" stop-color="#b8432b"/></radialGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#e8694c" stop-opacity=".55"/><stop offset="1" stop-color="#e8694c" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="256" height="256" rx="58" fill="url(#bg)"/>
+<circle cx="128" cy="128" r="54" fill="url(#glow)"/>
+<g fill="none" stroke="#efe6d4" stroke-width="10" stroke-opacity=".88">
+<ellipse cx="128" cy="128" rx="94" ry="35" transform="rotate(0 128 128)"/><ellipse cx="128" cy="128" rx="94" ry="35" transform="rotate(60 128 128)"/><ellipse cx="128" cy="128" rx="94" ry="35" transform="rotate(-60 128 128)"/>
+</g>
+<circle cx="128" cy="128" r="21" fill="url(#nu)"/>
+<g transform="translate(128 128) rotate(0)"><circle r="13" fill="#f2c94c" stroke="#151310" stroke-width="4"><animateMotion dur="2.8s" begin="0s" repeatCount="indefinite" path="M94,0 A94,35 0 1,1 -94,0 A94,35 0 1,1 94,0"/></circle></g><g transform="translate(128 128) rotate(60)"><circle r="13" fill="#6fd08c" stroke="#151310" stroke-width="4"><animateMotion dur="3.6s" begin="-1.2s" repeatCount="indefinite" path="M94,0 A94,35 0 1,1 -94,0 A94,35 0 1,1 94,0"/></circle></g><g transform="translate(128 128) rotate(-60)"><circle r="13" fill="#7cb2ff" stroke="#151310" stroke-width="4"><animateMotion dur="4.4s" begin="-2.5s" repeatCount="indefinite" path="M94,0 A94,35 0 1,1 -94,0 A94,35 0 1,1 94,0"/></circle></g></svg>

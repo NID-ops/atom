@@ -1,0 +1,6 @@
+bin/
+dist/
+.tmp/
+neutralinojs.log
+instalador/Atom.exe
+instalador/Atom-Instalador.exe
