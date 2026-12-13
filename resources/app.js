@@ -2293,7 +2293,7 @@ function syncMsg(t, bad){ const m = $('syncMsg'); m.textContent = t || ''; m.sty
 async function connectSync(){
   const repo = $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
   const token = $('syncToken').value.trim(), pass = $('syncPass').value;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return syncMsg('Escreva o repositório como usuario/nome, por exemplo NID-ops/atom-notas.', true);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return syncMsg('Escreva o repositório como usuario/nome, por exemplo seu-usuario/notas.', true);
   if (!token) return syncMsg('Cole a chave de acesso do GitHub.', true);
   if (pass.length < 8) return syncMsg('Use uma senha de criptografia com pelo menos 8 caracteres.', true);
   const btn = $('btnSyncConnect'); btn.disabled = true; btn.textContent = 'Conectando…'; syncMsg('');
