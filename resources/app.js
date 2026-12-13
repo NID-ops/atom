@@ -200,6 +200,7 @@ function usedImages(){
   const s = new Set();
   state.columns.forEach(c => c.cards.forEach(k => (k.images || []).forEach(id => s.add(id))));
   if (state.avatar) s.add(state.avatar);
+  Object.values(pending).forEach(list => (list || []).forEach(id => s.add(id)));
   return s;
 }
 
@@ -468,6 +469,7 @@ function chanEl(col){
   el.style.setProperty('--c', col.color || 'var(--faint)');
   el.innerHTML = '<span class="hash">#</span><span class="name"></span><span class="count">' + col.cards.length + '</span><button class="more" title="Opções do tema">' + I.dots + '</button>';
   el.querySelector('.name').textContent = col.name;
+  if (col.id !== state.active && ((drafts[col.id] || '').trim() || (pending[col.id] || []).length)) el.querySelector('.name').insertAdjacentHTML('afterend', '<span class="draftmark" title="Tem rascunho aqui">✎</span>');
   el.addEventListener('click', e => {
     if (e.target.closest('.more')) { e.stopPropagation(); chanMenu(e.target.closest('.more'), col); return; }
     if (el.querySelector('[contenteditable="true"]')) return;
@@ -923,21 +925,56 @@ function editMsg(card){
 
 /* ---------------- Caixa de escrever ---------------- */
 const ta = $('ta'), pendEl = $('pend');
-function stashDraft(){ if (!state) return; drafts[state.active] = ta.value; }
+function stashDraft(){ if (!state) return; drafts[state.active] = ta.value; saveDrafts(); }
+// Rascunhos: ficam salvos neste computador mesmo se o Atom for fechado
+let draftTimer = null, draftsMtime = 0;
+const draftsPath = () => NativeStore.dataDir + '/rascunhos.json';
+function draftsPayload(){
+  const d = {}; Object.keys(drafts).forEach(k => { if (drafts[k] && drafts[k].trim()) d[k] = drafts[k]; });
+  const p = {}; Object.keys(pending).forEach(k => { if (pending[k] && pending[k].length) p[k] = pending[k]; });
+  return JSON.stringify({ drafts: d, pending: p, task: $('taskIn').value || '' });
+}
+function saveDrafts(now){
+  clearTimeout(draftTimer);
+  const write = async () => {
+    const txt = draftsPayload();
+    if (NATIVE){ try { await Neutralino.filesystem.writeFile(draftsPath(), txt); draftsMtime = (await Neutralino.filesystem.getStats(draftsPath())).modifiedAt; } catch(e){} }
+    else { try { localStorage.setItem('atom.drafts', txt); } catch(e){} }
+  };
+  if (now) return write();
+  draftTimer = setTimeout(write, 500);
+}
+async function loadDrafts(){
+  let raw = null;
+  if (NATIVE){ try { raw = await Neutralino.filesystem.readFile(draftsPath()); draftsMtime = (await Neutralino.filesystem.getStats(draftsPath())).modifiedAt; } catch(e){} }
+  else { try { raw = localStorage.getItem('atom.drafts'); } catch(e){} }
+  try {
+    const o = JSON.parse(raw || '{}');
+    Object.keys(drafts).forEach(k => delete drafts[k]);
+    Object.assign(drafts, o.drafts || {});
+    Object.keys(pending).forEach(k => delete pending[k]);
+    Object.entries(o.pending || {}).forEach(([k, list]) => { pending[k] = (list || []).filter(id => IMG.has(id)); });
+    if (o.task) $('taskIn').value = o.task;
+  } catch(e){}
+}
 function loadDraft(){ ta.value = drafts[state.active] || ''; autosize(ta); drawPending(); }
 function drawPending(){
   const list = pending[state.active] || [];
   pendEl.innerHTML = list.map(id => '<div class="thumb"><img src="' + IMG.get(id) + '" alt=""><button data-rm="' + id + '" title="Remover">' + I.trash + '</button></div>').join('');
 }
-function addPending(ids){ if (!ids.length) return; pending[state.active] = (pending[state.active] || []).concat(ids); drawPending(); ta.focus(); }
+function addPending(ids){ if (!ids.length) return; pending[state.active] = (pending[state.active] || []).concat(ids); drawPending(); renderSidebar(); saveDrafts(); ta.focus(); }
 pendEl.addEventListener('mousedown', e => { if (e.target.closest('[data-rm]')) e.preventDefault(); });
 pendEl.addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
-  pending[state.active] = (pending[state.active] || []).filter(x => x !== b.dataset.rm); drawPending(); ta.focus();
+  pending[state.active] = (pending[state.active] || []).filter(x => x !== b.dataset.rm); drawPending(); saveDrafts(); ta.focus();
 });
 $('btnAttach').addEventListener('click', () => pickImages(addPending));
 $('btnSend').addEventListener('click', () => { send(); ta.focus(); });
-ta.addEventListener('input', () => { autosize(ta); drafts[state.active] = ta.value; });
+ta.addEventListener('input', () => {
+  const had = !!(drafts[state.active] || '').trim();
+  autosize(ta); drafts[state.active] = ta.value; saveDrafts();
+  if (had !== !!ta.value.trim()) renderSidebar();
+});
 ta.addEventListener('paste', async e => {
   const files = clipImages(e); if (!files.length) return;
   if (!e.clipboardData.types.includes('text/plain')) e.preventDefault();
@@ -956,7 +993,7 @@ function send(){
   if (!text.trim() && !imgs.length) return;
   const col = activeCol();
   col.cards.push({ id: uid(), text, images: imgs, created: Date.now() });
-  delete pending[state.active]; delete drafts[state.active];
+  delete pending[state.active]; delete drafts[state.active]; saveDrafts();
   ta.value = ''; autosize(ta); drawPending(); hideBar();
   save(); renderAll({ toBottom: true });
 }
@@ -1591,9 +1628,10 @@ $('taskIn').addEventListener('keydown', e => {
   e.preventDefault();
   const v = $('taskIn').value.trim(); if (!v) return;
   state.tasks.push({ id: uid(), text: v, done: false, due: newDue, created: Date.now(), doneAt: 0, open: true, subs: [] });
-  $('taskIn').value = ''; newDue = ''; drawNewDue();
+  $('taskIn').value = ''; newDue = ''; drawNewDue(); saveDrafts();
   save(); renderAll({ toBottom: true });
 });
+$('taskIn').addEventListener('input', () => saveDrafts());
 $('taskAdd').addEventListener('click', () => { $('taskIn').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); $('taskIn').focus(); });
 drawNewDue();
 // Virou o dia com o Atom aberto: atualiza "hoje" e "atrasadas"
@@ -1870,6 +1908,7 @@ async function changeDataDir(){
     } catch(e){ toast('Não consegui usar essa pasta'); return; }
   }
   $('setPath').textContent = NativeStore.dataDir.replace(/\//g, '\\');
+  stashDraft(); await saveDrafts(true);
   renderAll({ toBottom: true }); loadDraft();
 }
 
@@ -1902,8 +1941,9 @@ async function showWin(){
   try { await Neutralino.window.unminimize(); } catch(e){}
   await fixPosition();
   try { await Neutralino.window.focus(); } catch(e){}
+  setTimeout(() => { try { autosize(ta); } catch(e){} }, 60);
 }
-async function quitApp(){ await saveNow(); try { await Neutralino.filesystem.remove(NativeStore.base + '/instancia.json'); } catch(e){} Neutralino.app.exit(); }
+async function quitApp(){ await saveNow(); await saveDrafts(true); try { await Neutralino.filesystem.remove(NativeStore.base + '/instancia.json'); } catch(e){} Neutralino.app.exit(); }
 async function processAlive(pid){
   if (!/^\d+$/.test(String(pid))) return false;
   try {
@@ -1952,7 +1992,7 @@ async function singleInstance(){
 }
 async function nativeSetup(){
   Neutralino.events.on('windowClose', async () => {
-    await saveNow();
+    await saveNow(); await saveDrafts(true);
     if (settings.tray !== false){
       await Neutralino.window.hide();
       if (!settings.trayTipShown){
@@ -1965,6 +2005,15 @@ async function nativeSetup(){
     await Neutralino.os.setTray({ icon: '/resources/icons/trayIcon.png', menuItems: [{ id: 'OPEN', text: 'Abrir o Atom' }, { id: 'SEP', text: '-' }, { id: 'QUIT', text: 'Sair' }] });
   } catch(e){}
   Neutralino.events.on('trayMenuItemClicked', e => { if (e.detail.id === 'OPEN') showWin(); if (e.detail.id === 'QUIT') quitApp(); });
+  // Rascunho escrito em outro computador (Google Drive): traz ao voltar para a janela
+  addEventListener('focus', async () => {
+    try {
+      const m = (await Neutralino.filesystem.getStats(draftsPath())).modifiedAt;
+      if (m > draftsMtime + 500 && document.activeElement !== ta){
+        await loadDrafts(); if (state) { loadDraft(); renderSidebar(); }
+      }
+    } catch(e){}
+  });
   // Se outro computador mudou as notas (Google Drive), recarrega ao voltar para a janela
   addEventListener('focus', async () => {
     if (savePending || editing) return;
@@ -2019,7 +2068,7 @@ async function runUpdate(){
     if (!st || st.size < 300000) throw new Error('arquivo incompleto');
     btn.textContent = 'Instalando…';
     bar.querySelector('.ut').innerHTML = '<b>Instalando a versão ' + esc(updateInfo.version) + '.</b> O Atom vai fechar e abrir sozinho em alguns segundos.';
-    await saveNow();
+    await saveNow(); await saveDrafts(true);
     try { await Neutralino.filesystem.remove(NativeStore.base + '/instancia.json'); } catch(e){}
     await Neutralino.os.execCommand('cmd /c start "" "' + exe.replace(/\//g, '\\') + '" /S', { background: true });
   } catch(e){
@@ -2044,7 +2093,7 @@ async function init(){
   }
   if (NATIVE){ try { machineName = (await Neutralino.os.getEnv('COMPUTERNAME')) || ''; } catch(e){} }
   let hadData = false;
-  try { hadData = await Store.init(); diag('store ok', NativeStore.dataDir, hadData); } catch(e){ diag('store fail', String(e && (e.message || e.code) || e)); state = normalize(null); }
+  try { hadData = await Store.init(); await loadDrafts(); diag('store ok', NativeStore.dataDir, hadData); } catch(e){ diag('store fail', String(e && (e.message || e.code) || e)); state = normalize(null); }
   applyTheme();
   renderAll({ toBottom: true });
   loadDraft();
@@ -2059,7 +2108,7 @@ async function init(){
   }
   if (!matchMedia('(hover:none)').matches) ta.focus();
 }
-addEventListener('beforeunload', () => { if (savePending && !NATIVE) WebStore.writeState(); });
+addEventListener('beforeunload', () => { if (savePending && !NATIVE) WebStore.writeState(); if (!NATIVE) { try { localStorage.setItem('atom.drafts', draftsPayload()); } catch(e){} } });
 init().catch(err => {
   console.error(err); diag('INIT FAIL', String(err && (err.message || err.code) || err));
   if (NATIVE) showWin();
