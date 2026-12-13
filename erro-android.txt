@@ -1,0 +1,1 @@
+Faltam os segredos ATOM_KEYSTORE_B64 e ATOM_KEYSTORE_PASSWORD no repositório.
