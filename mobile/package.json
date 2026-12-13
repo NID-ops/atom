@@ -1,7 +1,7 @@
 {
   "name": "atom-mobile",
   "private": true,
-  "version": "3.9.3",
+  "version": "3.9.4",
   "description": "Atom para Android (Capacitor)",
   "scripts": {
     "prepare-web": "rm -rf www && cp -r ../resources www"

@@ -1,6 +1,6 @@
 {
-  "version": "3.9.3",
+  "version": "3.9.4",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "celular: tela entre as barras do sistema e tarefas legíveis; o seu nome agora sincroniza"
+  "notes": "sincronia: mostra o detalhe do erro e não trava mais por causa dos rascunhos"
 }

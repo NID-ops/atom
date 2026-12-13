@@ -2227,13 +2227,18 @@ async function uploadImages(f, key){
   S.up = [...up];
 }
 async function syncCycle(){
-  const key = await syncKey(), S = settings.sync;
-  await saveNow();
-  const m = await GH.meta('notas.enc');
+  Sync.step = 'chave'; const key = await syncKey(), S = settings.sync;
+  Sync.step = 'salvar'; await saveNow();
+  Sync.step = 'ler notas.enc'; const m = await GH.meta('notas.enc');
   let base = null; try { base = JSON.parse((await Store.readLocal('sync-base.json')) || 'null'); } catch(e){}
   const local = flatState(state);
   let remote = null;
-  if (m && (m.sha !== S.sha || !base)) remote = JSON.parse(await Crypt.decText(key, await GH.bytes('notas.enc', m)));
+  if (m && (m.sha !== S.sha || !base)){
+    Sync.step = 'baixar notas.enc'; const raw = await GH.bytes('notas.enc', m);
+    Sync.step = 'abrir notas.enc (' + raw.length + ' bytes, meta ' + (m.size || '?') + ', ' + (m.encoding || '-') + ')';
+    remote = JSON.parse(await Crypt.decText(key, raw));
+  }
+  Sync.step = 'juntar';
   let merged = remote ? merge3(remote && m.sha === S.sha ? remote : base, local, remote) : local;
   await fetchMissingImages(merged, key);
   if (stable(merged) !== stable(local)){
@@ -2251,7 +2256,7 @@ async function syncCycle(){
   S.sha = sha;
   await Store.writeLocal('sync-base.json', JSON.stringify(merged));
   // rascunhos
-  const dm = await GH.meta('rascunhos.enc');
+  Sync.step = 'ler rascunhos.enc'; const dm = await GH.meta('rascunhos.enc');
   if (Sync.draftsDirty){
     const sent = draftsPayload();
     S.dsha = await GH.put('rascunhos.enc', await Crypt.encText(key, sent), dm ? dm.sha : null, 'Atom: rascunhos');
@@ -2259,7 +2264,9 @@ async function syncCycle(){
     if (draftsPayload() === sent) Sync.draftsDirty = false;
   } else if (dm && dm.sha !== S.dsha){
     if (document.activeElement !== ta && document.activeElement !== $('taskIn')){
-      applyDraftsJSON(await Crypt.decText(key, await GH.bytes('rascunhos.enc', dm)));
+      Sync.step = 'abrir rascunhos.enc';
+      let dj = null; try { dj = await Crypt.decText(key, await GH.bytes('rascunhos.enc', dm)); } catch(e){ diag('rascunhos.enc ilegível', String(e && e.name)); Sync.draftsDirty = true; }
+      if (dj) applyDraftsJSON(dj);
       loadDraft(); renderSidebar();
       Sync.lastDrafts = draftsPayload(); saveDrafts();
       S.dsha = dm.sha;
@@ -2275,7 +2282,7 @@ async function syncNow(manual){
       try { await syncCycle(); break; }
       catch(e){ if ((e.status === 409 || e.status === 422) && i < 2) continue; throw e; }
     }
-    Sync.lastAt = Date.now(); Sync.err = '';
+    Sync.lastAt = Date.now(); Sync.err = ''; Sync.detail = '';
     if (manual) toast('Tudo sincronizado ✓');
   } catch(e){
     Sync.err = e.status === 401 ? 'A chave de acesso do GitHub não vale mais. Crie outra e conecte de novo.'
@@ -2283,6 +2290,8 @@ async function syncNow(manual){
       : e.status === 403 ? 'O GitHub recusou: a chave não tem permissão de escrita no repositório.'
       : e.name === 'OperationError' ? 'A senha deste aparelho não abre as notas da nuvem.'
       : 'Sem conexão com o GitHub agora. Tento de novo daqui a pouco.';
+    Sync.detail = 'Passo: ' + (Sync.step || '?') + ' · ' + ((e && (e.name || e.code)) || '') + ' ' + ((e && e.message) || '') + ' · v' + APP_VERSION;
+    try { diag('sync falhou', Sync.detail); } catch(x){}
     if (manual) toast(Sync.err);
   } finally { Sync.busy = false; drawSync(); }
 }
@@ -2292,7 +2301,7 @@ function drawSync(){
   b.className = 'ibtn sync ' + (!on ? 'off' : Sync.busy ? 'busy' : Sync.err ? 'err' : 'ok');
   b.title = !on ? 'Sincronia desligada (configure nas Configurações)' : Sync.busy ? 'Sincronizando…' : Sync.err ? Sync.err : Sync.lastAt ? 'Sincronizado às ' + hm(new Date(Sync.lastAt)) + ' · clique para sincronizar agora' : 'Sincronia ligada';
   const st = $('syncState');
-  if (st) st.innerHTML = !on ? '' : Sync.busy ? '↻ Sincronizando…' : Sync.err ? '<span style="color:#ed4245">⚠ ' + esc(Sync.err) + '</span>' : Sync.lastAt ? '✓ Sincronizado às ' + hm(new Date(Sync.lastAt)) + ' com <b>' + esc(settings.sync.repo) + '</b>' : 'Ligada com <b>' + esc(settings.sync.repo) + '</b>';
+  if (st) st.innerHTML = !on ? '' : Sync.busy ? '↻ Sincronizando…' : Sync.err ? '<span style="color:#ed4245">⚠ ' + esc(Sync.err) + '</span>' + (Sync.detail ? '<br><small style="color:var(--faint);user-select:text">' + esc(Sync.detail) + '</small>' : '') : Sync.lastAt ? '✓ Sincronizado às ' + hm(new Date(Sync.lastAt)) + ' com <b>' + esc(settings.sync.repo) + '</b>' : 'Ligada com <b>' + esc(settings.sync.repo) + '</b>';
   if ($('syncOffBox')){ $('syncOffBox').hidden = on; $('syncOnBox').hidden = !on; }
 }
 function syncMsg(t, bad){ const m = $('syncMsg'); m.textContent = t || ''; m.style.color = bad ? '#ed4245' : 'var(--muted)'; }
