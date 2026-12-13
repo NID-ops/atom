@@ -1868,11 +1868,12 @@ $('dlgExport').addEventListener('close', async () => {
 });
 
 /* ---------------- Importar / juntar ---------------- */
-function choose(title, infoHTML, replaceLabel, replaceSub){
+function choose(title, infoHTML, replaceLabel, replaceSub, mergeSub){
   return new Promise(res => {
     const d = $('dlgImport');
     $('importTitle').textContent = title; $('importInfo').innerHTML = infoHTML;
     $('replaceLabel').textContent = replaceLabel; $('replaceSub').textContent = replaceSub;
+    $('mergeSub').textContent = mergeSub || 'Mantém o que já está aqui e acrescenta o que veio. Temas com o mesmo nome viram um só.';
     d.returnValue = '';
     d.addEventListener('close', () => res(d.returnValue), { once: true });
     d.showModal();
@@ -2321,9 +2322,19 @@ async function connectSync(){
       let ok = false; try { ok = (await Crypt.decText(key, unb64(meta.check))) === 'atom-ok'; } catch(e){}
       if (!ok) throw Object.assign(new Error('Senha errada: ela não abre as notas desse repositório.'), { user: true });
     }
+    // Cofre que já tem notas de outro aparelho: pergunta o que fazer com as deste
+    let adopt = false;
+    if (mf && await GH.meta('notas.enc')){
+      const mode = await choose('Essa nuvem já tem notas', 'O repositório <b>' + esc(repo) + '</b> já guarda notas de outro aparelho seu. O que fazer com as notas que estão neste aparelho agora?',
+        'Ficar só com as da nuvem', 'As notas deste aparelho são trocadas pelas da nuvem. Ideal para um aparelho novo.',
+        'Mantém as notas deste aparelho e soma com as da nuvem. Elas aparecem também nos outros aparelhos.');
+      if (!mode) throw Object.assign(new Error('Conexão cancelada.'), { user: true, soft: true });
+      adopt = mode === 'replace';
+    }
     settings.sync = { repo, token, api, key: await Crypt.exportRaw(key), sha: null, dsha: null, up: [] };
     Sync.key = key; Sync.err = ''; saveSettings();
-    await Store.writeLocal('sync-base.json', 'null');
+    // "Ficar só com as da nuvem": a base vira o estado atual, então o que só existe aqui conta como apagado
+    await Store.writeLocal('sync-base.json', adopt ? JSON.stringify(flatState(state)) : 'null');
     $('syncToken').value = ''; $('syncPass').value = ''; $('syncPass2').value = ''; $('syncPass2Row').hidden = true;
     drawSync();
     await syncNow(true);

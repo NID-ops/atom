@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atom</title>
 <link rel="icon" type="image/png" href="icons/appIcon.png">
 <link rel="stylesheet" href="app.css">
@@ -133,7 +133,7 @@
   <div class="db">
     <div id="importInfo" style="color:var(--muted)"></div>
     <form method="dialog" class="choice">
-      <button value="merge"><b>Juntar com as minhas notas</b><span>Mantém o que já está aqui e acrescenta o que veio. Temas com o mesmo nome viram um só.</span></button>
+      <button value="merge"><b>Juntar com as minhas notas</b><span id="mergeSub">Mantém o que já está aqui e acrescenta o que veio. Temas com o mesmo nome viram um só.</span></button>
       <button value="replace"><b id="replaceLabel">Substituir tudo</b><span id="replaceSub">Deixa o Atom igual ao do arquivo.</span></button>
       <button value="" class="cancel">Cancelar</button>
     </form>
