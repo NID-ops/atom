@@ -1,0 +1,12 @@
+{
+  "appId": "app.atom.notas",
+  "appName": "Atom",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#313338",
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

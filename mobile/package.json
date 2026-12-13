@@ -1,0 +1,18 @@
+{
+  "name": "atom-mobile",
+  "private": true,
+  "version": "3.9.0",
+  "description": "Atom para Android (Capacitor)",
+  "scripts": {
+    "prepare-web": "rm -rf www && cp -r ../resources www"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/filesystem": "8.1.6"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}
