@@ -1813,7 +1813,7 @@ $('btnSettings').addEventListener('click', () => {
   applyTheme();
   $('dlgSettings').showModal();
 });
-$('setName').addEventListener('input', () => { settings.name = $('setName').value.trim(); saveSettings(); drawAvatarSetting(); renderSidebar(); renderFeed({ keepScroll: true }); });
+$('setName').addEventListener('input', () => { settings.name = $('setName').value.trim(); saveSettings(); scheduleSync(); drawAvatarSetting(); renderSidebar(); renderFeed({ keepScroll: true }); });
 $('setTheme').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; settings.theme = b.dataset.v; applyTheme(); saveSettings(); });
 $('setTray').addEventListener('change', () => { settings.tray = $('setTray').checked; saveSettings(); });
 $('btnOpenDir').addEventListener('click', () => { if (NATIVE) Neutralino.os.open(NativeStore.dataDir.replace(/\//g, '\\')); });
@@ -2161,7 +2161,7 @@ const stable = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !A
 const tsOf = x => Math.max(x.updated || 0, x.doneAt || 0, x.created || 0);
 function flatState(st){
   return {
-    title: st.title, avatar: st.avatar || '',
+    title: st.title, avatar: st.avatar || '', name: settings.name || '',
     categories: st.categories.map(c => ({ id: c.id, name: c.name, collapsed: !!c.collapsed })),
     columns: st.columns.map(c => ({ id: c.id, name: c.name, color: c.color || '', cat: c.cat || null })),
     cards: st.columns.flatMap(c => c.cards.map(k => ({ ...k, col: c.id }))),
@@ -2169,6 +2169,7 @@ function flatState(st){
   };
 }
 function unflatState(f){
+  if (typeof f.name === 'string' && f.name !== (settings.name || '')){ settings.name = f.name; if ($('setName')) $('setName').value = f.name; }
   const cols = f.columns.map(c => ({ ...c, cards: [] }));
   f.cards.forEach(k => { const { col, ...card } = k; const target = cols.find(c => c.id === col) || cols[0]; if (target) target.cards.push(card); });
   cols.forEach(c => c.cards.sort((a, b) => (a.created || 0) - (b.created || 0)));
@@ -2191,7 +2192,11 @@ function mergeList(base, local, remote){
 function merge3(base, local, remote){
   base = base || { title: local.title, avatar: local.avatar, categories: [], columns: [], cards: [], tasks: [] };
   const sc = k => stable(local[k]) !== stable(base[k]) ? local[k] : remote[k];
-  return { title: sc('title'), avatar: sc('avatar'),
+  // nome: versões antigas não mandavam; nesse caso um nome vazio nunca apaga um nome que já existe
+  const nm = base.name === undefined || remote.name === undefined
+    ? (local.name || remote.name || '')
+    : (local.name !== base.name ? local.name : remote.name);
+  return { title: sc('title'), avatar: sc('avatar'), name: nm,
     categories: mergeList(base.categories, local.categories, remote.categories),
     columns: mergeList(base.columns, local.columns, remote.columns),
     cards: mergeList(base.cards, local.cards, remote.cards),

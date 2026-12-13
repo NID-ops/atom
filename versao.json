@@ -1,6 +1,6 @@
 {
-  "version": "3.9.2",
+  "version": "3.9.3",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "celular: tela ajustada abaixo do relógio; ao conectar um aparelho novo, dá pra ficar só com as notas da nuvem"
+  "notes": "celular: tela entre as barras do sistema e tarefas legíveis; o seu nome agora sincroniza"
 }
