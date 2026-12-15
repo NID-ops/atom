@@ -3,7 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 !define APP "Atom"
-!define VER "3.9.5"
+!define VER "3.10.0"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Atom"
 !define OLDKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Caderno"
 
@@ -14,7 +14,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "Atom ${VER}"
 
-VIProductVersion "3.9.5.0"
+VIProductVersion "3.10.0.0"
 VIAddVersionKey /LANG=1046 "ProductName" "Atom"
 VIAddVersionKey /LANG=1046 "FileDescription" "Instalador do Atom"
 VIAddVersionKey /LANG=1046 "FileVersion" "${VER}"

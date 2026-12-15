@@ -34,6 +34,7 @@ const TC_NAMES = TCOLORS.map(c => c[0]);
 })();
 
 const I = {
+  download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>',
   pin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 3h6l-1 7 4 3v2H6v-2l4-3-1-7Z"/></svg>',
   palette:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.2-1.6-.4-1.2.4-2.4 1.7-2.4H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg>',
   move:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M14 7l5 5-5 5"/></svg>',
@@ -210,6 +211,32 @@ const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png', 'im
 const MIME = Object.fromEntries(Object.entries(EXT).map(([k, v]) => [v, k]));
 const mimeOf = dataURL => (String(dataURL).match(/^data:([^;,]+)/) || [])[1] || 'image/png';
 const extOf = id => (String(id).match(/\.([a-z0-9]+)$/i) || [])[1];
+// Anexos que não são imagem (PDF, Word, planilhas...): ficam junto das imagens, com id arq_*
+const isFile = id => /^arq_/.test(id);
+const FILE_MAX = 25 * 1024 * 1024;
+const FMIME = { pdf:'application/pdf', doc:'application/msword', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls:'application/vnd.ms-excel', xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt:'application/vnd.ms-powerpoint',
+  pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt:'application/vnd.oasis.opendocument.text',
+  ods:'application/vnd.oasis.opendocument.spreadsheet', odp:'application/vnd.oasis.opendocument.presentation', rtf:'application/rtf',
+  txt:'text/plain', csv:'text/csv', md:'text/markdown', json:'application/json', xml:'application/xml', html:'text/html',
+  zip:'application/zip', rar:'application/vnd.rar', '7z':'application/x-7z-compressed', mp3:'audio/mpeg', wav:'audio/wav', m4a:'audio/mp4',
+  mp4:'video/mp4', mov:'video/quicktime', stl:'model/stl', step:'application/step', stp:'application/step', '3mf':'model/3mf', dwg:'image/vnd.dwg', dxf:'image/vnd.dxf' };
+const mimeOfId = id => isFile(id) ? (FMIME[(extOf(id) || '').toLowerCase()] || 'application/octet-stream') : (MIME[extOf(id)] || 'image/png');
+const FMETA = {};   // id -> { n: nome original, s: tamanho }
+const fileInfo = (id, card) => (card && card.files && card.files[id]) || FMETA[id] || { n: 'arquivo.' + (extOf(id) || 'bin'), s: 0 };
+const fmtSize = b => !b ? '' : b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+const safeName = n => String(n || 'arquivo').replace(/[<>:"/\\|?*%^\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(-120) || 'arquivo';
+function fileKind(id){
+  const e = (extOf(id) || '').toLowerCase();
+  if (e === 'pdf') return ['PDF', '#e5534b'];
+  if (/^(doc|docx|odt|rtf)$/.test(e)) return ['DOC', '#4f8fea'];
+  if (/^(xls|xlsx|ods|csv)$/.test(e)) return ['XLS', '#3fb950'];
+  if (/^(ppt|pptx|odp)$/.test(e)) return ['PPT', '#e8893a'];
+  if (/^(zip|rar|7z)$/.test(e)) return ['ZIP', '#a371f7'];
+  if (/^(mp3|wav|m4a)$/.test(e)) return ['SOM', '#d2a8ff'];
+  if (/^(mp4|mov)$/.test(e)) return ['VID', '#f778ba'];
+  return [(e || 'ARQ').toUpperCase().slice(0, 4), '#8b949e'];
+}
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
 const settings = {};
@@ -265,7 +292,8 @@ const NativeStore = {
     for (const id of usedImages()){
       try {
         const buf = await this.fs().readBinaryFile(this.dataDir + '/imagens/' + id);
-        IMG.set(id, URL.createObjectURL(new Blob([buf], { type: MIME[extOf(id)] || 'image/png' })));
+        if (isFile(id) && !FMETA[id]) FMETA[id] = { s: buf.byteLength };
+        IMG.set(id, URL.createObjectURL(new Blob([buf], { type: mimeOfId(id) })));
       } catch(e){}
     }
   },
@@ -286,7 +314,7 @@ const NativeStore = {
   },
   async putImage(id, buf){
     await this.fs().writeBinaryFile(this.dataDir + '/imagens/' + id, buf);
-    IMG.set(id, URL.createObjectURL(new Blob([buf], { type: MIME[extOf(id)] || 'image/png' })));
+    IMG.set(id, URL.createObjectURL(new Blob([buf], { type: mimeOfId(id) })));
   },
   async readLocal(name){ try { return await this.fs().readFile(this.base + '/' + name); } catch(e){ return null; } },
   async writeLocal(name, txt){ try { await this.fs().writeFile(this.base + '/' + name, txt); } catch(e){} },
@@ -304,7 +332,7 @@ const NativeStore = {
     try {
       const used = usedImages();
       const files = (await this.fs().readDirectory(this.dataDir + '/imagens')).map(e => e.entry);
-      for (const f of files) if (/^img_/.test(f) && !used.has(f)) await this.fs().remove(this.dataDir + '/imagens/' + f);
+      for (const f of files) if (/^(img|arq)_/.test(f) && !used.has(f)) await this.fs().remove(this.dataDir + '/imagens/' + f);
     } catch(e){}
   },
   async externalChange(){
@@ -343,7 +371,7 @@ const WebStore = {
     return id;
   },
   async putImage(id, buf){
-    const url = await blobToDataURL(new Blob([buf], { type: MIME[extOf(id)] || 'image/png' }));
+    const url = await blobToDataURL(new Blob([buf], { type: mimeOfId(id) }));
     IMG.set(id, url);
     try { this.db && this.db.transaction('imgs', 'readwrite').objectStore('imgs').put(url, id); } catch(e){}
   },
@@ -383,7 +411,7 @@ const CapStore = {
     try {
       const used = usedImages();
       const r = await CapFS().readdir({ path: 'atom/notas/imagens', directory: 'DATA' });
-      for (const f of r.files){ const n = typeof f === 'string' ? f : f.name; if (/^img_/.test(n) && !used.has(n)) await CapFS().deleteFile({ path: 'atom/notas/imagens/' + n, directory: 'DATA' }); }
+      for (const f of r.files){ const n = typeof f === 'string' ? f : f.name; if (/^(img|arq)_/.test(n) && !used.has(n)) await CapFS().deleteFile({ path: 'atom/notas/imagens/' + n, directory: 'DATA' }); }
     } catch(e){}
   },
   async externalChange(){ return false; }
@@ -434,24 +462,90 @@ async function processImage(file){
 }
 async function addFiles(files){
   const ids = [];
-  const imgs = [...files].filter(f => f.type.startsWith('image/'));
-  if (files.length && !imgs.length) toast('Só dá para anexar imagens');
-  for (const f of imgs){
-    try { ids.push(await Store.addImage(await processImage(f))); }
-    catch(e){ toast('Não consegui abrir uma das imagens'); }
+  for (const f of [...files]){
+    const asImage = f.type.startsWith('image/') && !/svg/.test(f.type);
+    if (asImage){
+      try { ids.push(await Store.addImage(await processImage(f))); continue; } catch(e){}   // se não abrir como imagem, vai como arquivo
+    }
+    if (f.size > FILE_MAX){ toast('"' + f.name + '" é maior que 25 MB. Arquivos até 25 MB.'); continue; }
+    try {
+      const ext = ((f.name.match(/\.([a-z0-9]{1,8})$/i) || [])[1] || 'bin').toLowerCase();
+      const id = 'arq_' + uid() + '.' + ext;
+      await Store.putImage(id, await f.arrayBuffer());
+      FMETA[id] = { n: safeName(f.name), s: f.size };
+      ids.push(id);
+    } catch(e){ toast('Não consegui anexar "' + f.name + '"'); }
   }
   return ids;
 }
 function clipImages(e){
   const out = [];
-  for (const it of (e.clipboardData ? e.clipboardData.items : [])) if (it.kind === 'file' && it.type.startsWith('image/')) { const f = it.getAsFile(); if (f) out.push(f); }
+  for (const it of (e.clipboardData ? e.clipboardData.items : [])) if (it.kind === 'file') { const f = it.getAsFile(); if (f) out.push(f); }
   return out;
 }
 const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 function imgGrid(ids){
-  const list = (ids || []).filter(id => IMG.has(id));
+  const list = (ids || []).filter(id => !isFile(id) && IMG.has(id));
   if (!list.length) return '';
   return '<div class="imgs n' + Math.min(list.length, 3) + '">' + list.map(id => '<img data-img="' + id + '" src="' + IMG.get(id) + '" alt="" draggable="false">').join('') + '</div>';
+}
+function filesHTML(card){
+  const list = (card.images || []).filter(isFile);
+  if (!list.length) return '';
+  return '<div class="files">' + list.map(id => {
+    const f = fileInfo(id, card), [k, c] = fileKind(id), ok = IMG.has(id);
+    return '<div class="file' + (ok ? '' : ' off') + '" data-file="' + id + '" title="' + (ok ? 'Abrir ' : 'Ainda baixando: ') + esc(f.n) + '">' +
+      '<span class="fic" style="--fc:' + c + '">' + k + '</span>' +
+      '<span class="fmeta"><b>' + esc(f.n) + '</b><small>' + (ok ? fmtSize(f.s || (FMETA[id] || {}).s) || k.toLowerCase() : 'sincronizando…') + '</small></span>' +
+      (ok ? '<button class="fsave" data-fsave="' + id + '" title="Salvar uma cópia">' + I.download + '</button>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+const attachHTML = card => imgGrid(card.images) + filesHTML(card);
+function thumbHTML(id){
+  if (!isFile(id)) return '<div class="thumb"><img src="' + IMG.get(id) + '" alt=""><button data-rm="' + id + '" title="Remover">' + I.trash + '</button></div>';
+  const [k, c] = fileKind(id), f = fileInfo(id);
+  return '<div class="thumb fthumb" title="' + esc(f.n) + '"><span class="fic" style="--fc:' + c + '">' + k + '</span><small>' + esc(f.n) + '</small><button data-rm="' + id + '" title="Remover">' + I.trash + '</button></div>';
+}
+// Abrir um anexo no programa padrão do aparelho
+async function openFile(id, card){
+  if (!IMG.has(id)) return toast('Esse arquivo ainda está vindo da sincronia');
+  const name = safeName(fileInfo(id, card).n);
+  try {
+    if (NATIVE){
+      const dir = NativeStore.base + '/abertos', to = dir + '/' + name;
+      await NativeStore.mkdirp(dir);
+      // se a cópia anterior estiver aberta (ex.: no Word), só abre de novo
+      try { await Neutralino.filesystem.remove(to); await Neutralino.filesystem.copy(NativeStore.dataDir + '/imagens/' + id, to); } catch(e){}
+      if (window.NL_OS === 'Windows') await Neutralino.os.execCommand('cmd /c start "" "' + to.replace(/\//g, '\\') + '"', { background: true });
+      else await Neutralino.os.execCommand('xdg-open "' + to + '"', { background: true });
+    } else if (IS_CAP){
+      const to = 'abertos/' + name;
+      try { await CapFS().deleteFile({ path: to, directory: 'CACHE' }); } catch(e){}
+      await CapFS().copy({ from: 'atom/notas/imagens/' + id, directory: 'DATA', to, toDirectory: 'CACHE' });
+      const uri = (await CapFS().getUri({ path: to, directory: 'CACHE' })).uri;
+      try { await window.Capacitor.Plugins.FileOpener.open({ filePath: uri, contentType: mimeOfId(id), openWithDefault: true }); }
+      catch(e){ toast(String(e && (e.code || e.message)).includes('8') ? 'Nenhum app do celular abre esse tipo de arquivo' : 'Não consegui abrir o arquivo'); }
+    } else {
+      const a = document.createElement('a'); a.href = IMG.get(id); a.download = name; a.click();
+    }
+  } catch(e){ toast('Não consegui abrir o arquivo'); }
+}
+// Salvar uma cópia do anexo onde a pessoa quiser
+async function saveFileCopy(id, card){
+  if (!IMG.has(id)) return;
+  const name = safeName(fileInfo(id, card).n);
+  try {
+    if (NATIVE){
+      let dir = ''; try { dir = (await Neutralino.os.getPath('downloads')).replace(/\\/g, '/'); } catch(e){}
+      const to = await Neutralino.os.showSaveDialog('Salvar arquivo', { defaultPath: (dir ? dir + '/' : '') + name });
+      if (!to) return;
+      try { await Neutralino.filesystem.remove(to); } catch(e){}
+      await Neutralino.filesystem.copy(NativeStore.dataDir + '/imagens/' + id, to); toast('Arquivo salvo');
+    } else if (IS_CAP){
+      await CapFS().copy({ from: 'atom/notas/imagens/' + id, directory: 'DATA', to: 'Atom/' + name, toDirectory: 'DOCUMENTS' });
+      toast('Salvo em Documentos/Atom/' + name);
+    } else { const a = document.createElement('a'); a.href = IMG.get(id); a.download = name; a.click(); }
+  } catch(e){ toast('Não consegui salvar o arquivo'); }
 }
 let imgCb = null;
 function pickImages(cb){ imgCb = cb; $('imgIn').value = ''; $('imgIn').click(); }
@@ -729,7 +823,7 @@ function renderMsg(card, head){
     '<div class="body">' +
       (head ? '<div class="meta"><b>' + esc(settings.name || 'Eu') + '</b>' + (d ? '<time title="' + esc(full) + '">' + stamp(d) + '</time>' : '') + (card.pinned ? '<span class="pinned">' + I.pin + 'fixada</span>' : '') + '</div>' : '') +
       (card.text.trim() ? '<div class="md">' + md(card.text) + (card.updated ? '<span class="edited" title="Editada em ' + esc(new Date(card.updated).toLocaleString('pt-BR')) + '">(editada)</span>' : '') + '</div>' : '') +
-      imgGrid(card.images) + embedsHTML(card) +
+      attachHTML(card) + embedsHTML(card) +
     '</div>' +
     '<div class="tools">' +
       '<button data-act="pin" title="' + (card.pinned ? 'Desafixar' : 'Fixar') + '">' + I.pin + '</button>' +
@@ -754,6 +848,8 @@ feed.addEventListener('click', e => {
   }
   const sp = e.target.closest('.spoiler'); if (sp){ sp.classList.toggle('open'); return; }
   const pic = e.target.closest('img[data-img]'); if (pic && !msgEl.classList.contains('editing')){ openLightbox(pic.src, pic.dataset.img); return; }
+  const fsv = e.target.closest('[data-fsave]'); if (fsv){ e.stopPropagation(); saveFileCopy(fsv.dataset.fsave, card); return; }
+  const fl = e.target.closest('[data-file]'); if (fl && !msgEl.classList.contains('editing')){ openFile(fl.dataset.file, card); return; }
   const btn = e.target.closest('[data-act]'); if (!btn) return;
   e.stopPropagation();
   msgAction(btn.dataset.act, card, btn);
@@ -786,7 +882,7 @@ function msgAction(act, card, anchor){
   if (act === 'edit') editMsg(card);
   if (act === 'more') msgMenu(anchor, card);
   if (act === 'copy') copyText(card.text);
-  if (act === 'img') pickImages(ids => { if (!ids.length) return; card.images = (card.images || []).concat(ids); save(); renderFeed({ keepScroll: true }); });
+  if (act === 'img') pickImages(ids => { if (!ids.length) return; card.images = (card.images || []).concat(ids); setFileMeta(card); save(); renderFeed({ keepScroll: true }); });
   if (act === 'del') deleteMsg(card.id);
 }
 function deleteMsg(id){
@@ -952,16 +1048,17 @@ function editMsg(card){
   const el = feed.querySelector('.msg[data-id="' + card.id + '"]'); if (!el) return;
   el.classList.add('editing');
   const body = el.querySelector('.body');
-  body.querySelectorAll('.md,.imgs').forEach(n => n.remove());
+  body.querySelectorAll('.md,.imgs,.files').forEach(n => n.remove());
   let imgs = (card.images || []).filter(id => IMG.has(id));
   const box = h('div', 'edit-box');
   box.innerHTML = '<textarea rows="1"></textarea><div class="thumbs"></div>';
   const hint = h('div', 'edit-hint');
-  hint.innerHTML = 'Esc para <a data-x="cancel">cancelar</a> · Enter para <a data-x="save">salvar</a> · Ctrl + V cola imagem';
+  hint.innerHTML = 'Esc para <a data-x="cancel">cancelar</a> · Enter para <a data-x="save">salvar</a> · Ctrl + V cola imagem ou arquivo';
   body.append(box, hint);
   const ta = box.querySelector('textarea'), th = box.querySelector('.thumbs');
   ta.value = card.text;
-  const draw = () => { th.innerHTML = imgs.map(id => '<div class="thumb"><img src="' + IMG.get(id) + '" alt=""><button data-rm="' + id + '" title="Remover imagem">' + I.trash + '</button></div>').join(''); };
+  Object.entries(card.files || {}).forEach(([id, f]) => { if (!FMETA[id]) FMETA[id] = f; });
+  const draw = () => { th.innerHTML = imgs.map(thumbHTML).join(''); };
   draw();
   [th, hint].forEach(n => n.addEventListener('mousedown', e => e.preventDefault()));
   th.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b){ imgs = imgs.filter(x => x !== b.dataset.rm); draw(); ta.focus(); } });
@@ -977,7 +1074,7 @@ function editMsg(card){
     if (commit){
       const v = ta.value.replace(/\s+$/, '');
       if (!v.trim() && !imgs.length){ deleteMsg(card.id); return; }
-      if (v !== card.text || imgs.join() !== (card.images || []).join()){ card.text = v; card.images = imgs; card.updated = Date.now(); pruneEmbeds(card); save(); }
+      if (v !== card.text || imgs.join() !== (card.images || []).join()){ card.text = v; card.images = imgs; setFileMeta(card); card.updated = Date.now(); pruneEmbeds(card); save(); }
     }
     hideBar();
     renderFeed({ keepScroll: true });
@@ -1007,7 +1104,8 @@ const draftsPath = () => NativeStore.dataDir + '/rascunhos.json';
 function draftsPayload(){
   const d = {}; Object.keys(drafts).forEach(k => { if (drafts[k] && drafts[k].trim()) d[k] = drafts[k]; });
   const p = {}; Object.keys(pending).forEach(k => { if (pending[k] && pending[k].length) p[k] = pending[k]; });
-  return JSON.stringify({ drafts: d, pending: p, task: $('taskIn').value || '' });
+  const fm = {}; Object.values(p).flat().filter(isFile).forEach(id => { if (FMETA[id]) fm[id] = FMETA[id]; });
+  return JSON.stringify({ drafts: d, pending: p, task: $('taskIn').value || '', ...(Object.keys(fm).length ? { fmeta: fm } : {}) });
 }
 function saveDrafts(now){
   clearTimeout(draftTimer);
@@ -1034,6 +1132,7 @@ function applyDraftsJSON(raw){
     Object.keys(drafts).forEach(k => delete drafts[k]);
     Object.assign(drafts, o.drafts || {});
     Object.keys(pending).forEach(k => delete pending[k]);
+    Object.assign(FMETA, o.fmeta || {});
     Object.entries(o.pending || {}).forEach(([k, list]) => { pending[k] = (list || []).filter(id => IMG.has(id)); });
     if (o.task) $('taskIn').value = o.task;
   } catch(e){}
@@ -1041,7 +1140,7 @@ function applyDraftsJSON(raw){
 function loadDraft(){ ta.value = drafts[state.active] || ''; autosize(ta); drawPending(); }
 function drawPending(){
   const list = pending[state.active] || [];
-  pendEl.innerHTML = list.map(id => '<div class="thumb"><img src="' + IMG.get(id) + '" alt=""><button data-rm="' + id + '" title="Remover">' + I.trash + '</button></div>').join('');
+  pendEl.innerHTML = list.map(thumbHTML).join('');
 }
 function addPending(ids){ if (!ids.length) return; pending[state.active] = (pending[state.active] || []).concat(ids); drawPending(); renderSidebar(); saveDrafts(); ta.focus(); }
 pendEl.addEventListener('mousedown', e => { if (e.target.closest('[data-rm]')) e.preventDefault(); });
@@ -1068,12 +1167,18 @@ ta.addEventListener('keydown', e => {
     if (last){ e.preventDefault(); editMsg(last); }
   }
 });
+// guarda nome e tamanho dos anexos dentro da nota (é isso que vai para os outros aparelhos)
+function setFileMeta(card){
+  const f = {}; (card.images || []).filter(isFile).forEach(id => { const m = fileInfo(id, card); f[id] = { n: m.n, s: m.s || 0 }; });
+  if (Object.keys(f).length) card.files = f; else delete card.files;
+}
 function send(){
   const text = ta.value.replace(/\s+$/, '');
   const imgs = pending[state.active] || [];
   if (!text.trim() && !imgs.length) return;
   const col = activeCol();
-  col.cards.push({ id: uid(), text, images: imgs, created: Date.now() });
+  const card = { id: uid(), text, images: imgs, created: Date.now() }; setFileMeta(card);
+  col.cards.push(card);
   delete pending[state.active]; delete drafts[state.active]; saveDrafts();
   ta.value = ''; autosize(ta); drawPending(); hideBar();
   save(); renderAll({ toBottom: true });
@@ -1177,7 +1282,7 @@ mainEl.addEventListener('drop', async e => {
   const ids = await addFiles(files);
   if (editing){
     const f = findCard(editing.id);
-    if (f){ editing.finish(true); f.card.images = (f.card.images || []).concat(ids); save(); renderFeed({ keepScroll: true }); return; }
+    if (f){ editing.finish(true); f.card.images = (f.card.images || []).concat(ids); setFileMeta(f.card); save(); renderFeed({ keepScroll: true }); return; }
   }
   addPending(ids);
 });
@@ -1240,7 +1345,7 @@ function msgMenu(anchor, card){
   openMenu(anchor, m => {
     item(m, I.edit, 'Editar', () => editMsg(card));
     item(m, I.pin, card.pinned ? 'Desafixar' : 'Fixar no topo do tema', () => msgAction('pin', card));
-    item(m, I.image, 'Adicionar imagem', () => msgAction('img', card));
+    item(m, I.image, 'Anexar imagem ou arquivo', () => msgAction('img', card));
     item(m, I.copy, 'Copiar texto', () => copyText(card.text));
     sep(m);
     m.insertAdjacentHTML('beforeend', '<div class="mt">Cor da nota</div>');
@@ -1436,7 +1541,7 @@ q.addEventListener('keydown', e => {
 });
 function renderResults(){
   const term = norm(searchTerm), hits = [];
-  state.columns.forEach(col => col.cards.forEach(card => { if (norm(card.text).includes(term)) hits.push({ col, card }); }));
+  state.columns.forEach(col => col.cards.forEach(card => { if (norm(card.text + ' ' + Object.values(card.files || {}).map(f => f.n).join(' ')).includes(term)) hits.push({ col, card }); }));
   hits.sort((a, b) => (b.card.created || 0) - (a.card.created || 0));
   const head = h('div', 'results-head');
   head.textContent = hits.length ? hits.length + (hits.length === 1 ? ' nota encontrada' : ' notas encontradas') : '';
@@ -1445,7 +1550,7 @@ function renderResults(){
   hits.slice(0, 200).forEach(({ col, card }) => {
     const r = h('div', 'result');
     r.style.setProperty('--c', col.color || 'var(--ink)');
-    r.innerHTML = '<div class="rmeta"><b>#' + esc(col.name) + '</b>' + (card.created ? '<span>' + stamp(new Date(card.created)) + '</span>' : '') + (card.pinned ? '<span>📌</span>' : '') + '</div><div class="md">' + md(card.text) + '</div>' + imgGrid(card.images);
+    r.innerHTML = '<div class="rmeta"><b>#' + esc(col.name) + '</b>' + (card.created ? '<span>' + stamp(new Date(card.created)) + '</span>' : '') + (card.pinned ? '<span>📌</span>' : '') + '</div><div class="md">' + md(card.text) + '</div>' + attachHTML(card);
     r.addEventListener('click', e => { if (e.target.closest('a')) return; openChannel(col.id, { focusId: card.id }); });
     feed.appendChild(r);
   });
@@ -1729,7 +1834,7 @@ $('btnPins').addEventListener('click', e => {
   pinsEl.innerHTML = '<h3>📌 Fixadas em #' + esc(col.name) + '</h3>' + (list.length ? '' : '<div class="empty" style="padding:30px 16px">Nenhuma nota fixada ainda.<br>Passe o mouse numa nota e clique no alfinete.</div>');
   list.forEach(card => {
     const r = h('div', 'result');
-    r.innerHTML = '<div class="rmeta">' + (card.created ? stamp(new Date(card.created)) : '') + '</div><div class="md">' + md(card.text) + '</div>' + imgGrid(card.images);
+    r.innerHTML = '<div class="rmeta">' + (card.created ? stamp(new Date(card.created)) : '') + '</div><div class="md">' + md(card.text) + '</div>' + attachHTML(card);
     r.addEventListener('click', () => { closePins(); jumpTo(card.id); });
     pinsEl.appendChild(r);
   });
@@ -1882,8 +1987,10 @@ function choose(title, infoHTML, replaceLabel, replaceSub, mergeSub){
 async function importImages(map){
   const remap = {};
   for (const [id, data] of Object.entries(map || {})){
-    if (typeof data !== 'string' || !data.startsWith('data:image/')) continue;
+    if (typeof data !== 'string' || !data.startsWith('data:')) continue;
     if (IMG.has(id)) { remap[id] = id; continue; }
+    if (isFile(id)){ try { await Store.putImage(id, await (await fetch(data)).arrayBuffer()); remap[id] = id; } catch(e){} continue; }
+    if (!data.startsWith('data:image/')) continue;
     try { remap[id] = await Store.addImage(data); } catch(e){}
   }
   return remap;
@@ -2144,7 +2251,7 @@ const GH = {
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(url + (method === 'GET' ? (url.includes('?') ? '&' : '?') + 't=' + Date.now() : ''), { method, cache: 'no-store', headers, body: body ? JSON.stringify(body) : undefined });
   },
-  async meta(path){ const r = await GH.req('GET', path); if (r.status === 404) return null; if (!r.ok) throw httpErr(r); return r.json(); },
+  async meta(path){ const r = await GH.req('GET', path, null, 'application/vnd.github.object+json'); if (r.status === 404) return null; if (!r.ok) throw httpErr(r); return r.json(); },
   async bytes(path, m){
     if (m && m.encoding === 'base64' && m.content) return unb64(m.content);
     const r = await GH.req('GET', path, null, 'application/vnd.github.raw+json'); if (!r.ok) throw httpErr(r);

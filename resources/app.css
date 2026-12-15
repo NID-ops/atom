@@ -472,3 +472,19 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .msg:hover{background:transparent}
   .chan .more{display:grid}
 }
+
+/* anexos (PDF, Word, planilhas...) */
+.files{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-width:440px}
+.file{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--side);border:1px solid var(--line, rgba(255,255,255,.06));border-radius:8px;cursor:pointer;min-width:0}
+.file:hover{border-color:color-mix(in srgb,var(--ink) 25%,transparent)}
+.file.off{opacity:.6;cursor:default}
+.fic{flex-shrink:0;width:38px;height:44px;border-radius:6px;display:grid;place-items:center;font:700 11px/1 system-ui,sans-serif;letter-spacing:.3px;color:#fff;background:var(--fc);box-shadow:inset 0 -10px 0 rgba(0,0,0,.18)}
+.fmeta{display:flex;flex-direction:column;min-width:0;flex:1}
+.fmeta b{font-weight:600;color:#7cb7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fmeta small{color:var(--faint);font-size:12px}
+.fsave{flex-shrink:0;width:32px;height:32px;border-radius:6px;display:grid;place-items:center;color:var(--faint);background:transparent;border:0;cursor:pointer}
+.fsave:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.fsave svg{width:20px;height:20px}
+.thumb.fthumb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;background:var(--side)}
+.thumb.fthumb .fic{width:30px;height:34px;font-size:10px}
+.thumb.fthumb small{font-size:10px;color:var(--faint);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

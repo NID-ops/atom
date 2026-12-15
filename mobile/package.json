@@ -1,12 +1,13 @@
 {
   "name": "atom-mobile",
   "private": true,
-  "version": "3.9.5",
+  "version": "3.10.0",
   "description": "Atom para Android (Capacitor)",
   "scripts": {
     "prepare-web": "rm -rf www && cp -r ../resources www"
   },
   "dependencies": {
+    "@capacitor-community/file-opener": "8.0.1",
     "@capacitor/android": "8.6.3",
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "8.6.3",

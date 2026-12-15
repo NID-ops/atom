@@ -1,6 +1,6 @@
 {
-  "version": "3.9.5",
+  "version": "3.10.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "celular: o aviso de atualização não fica mais escondido atrás do menu"
+  "notes": "anexe PDF, Word, planilhas e outros arquivos nas notas (até 25 MB), sincronizados e criptografados"
 }

@@ -46,12 +46,12 @@
       <div class="cbox">
         <div class="thumbs" id="pend"></div>
         <div class="crow">
-          <button class="ibtn" id="btnAttach" title="Adicionar imagem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg></button>
+          <button class="ibtn" id="btnAttach" title="Anexar imagem ou arquivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg></button>
           <textarea id="ta" rows="1" spellcheck="true"></textarea>
           <button class="ibtn send" id="btnSend" title="Salvar nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></button>
         </div>
       </div>
-      <div class="chint" id="chint">Enter salva · Shift + Enter pula linha · selecione um trecho para formatar · Ctrl + V cola imagem</div>
+      <div class="chint" id="chint">Enter salva · Shift + Enter pula linha · selecione um trecho para formatar · Ctrl + V cola imagem ou arquivo</div>
     </div>
     <div class="composer" id="taskComposer" hidden>
       <div class="cbox tbox">
@@ -68,7 +68,7 @@
 </div>
 
 <div id="toast"><span id="toastMsg"></span><button id="toastAct"></button></div>
-<input type="file" id="imgIn" accept="image/*" multiple hidden>
+<input type="file" id="imgIn" multiple hidden>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
 
 <dialog id="dlgHelp">
