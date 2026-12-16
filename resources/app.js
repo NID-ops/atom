@@ -1571,13 +1571,35 @@ function dueLabel(iso){
   const w = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
   return w + ', ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + (d.getFullYear() !== new Date().getFullYear() ? '/' + d.getFullYear() : '');
 }
-function taskStats(){
-  const list = state.tasks, t = todayISO();
+function taskStats(list){
+  list = list || state.tasks; const t = todayISO();
   const done = list.filter(x => x.done).length;
   const prog = x => x.done ? 1 : x.subs && x.subs.length ? x.subs.filter(y => y.done).length / x.subs.length : 0;
   const sum = list.reduce((a, x) => a + prog(x), 0);
   return { total: list.length, done, pct: list.length ? Math.round(sum / list.length * 100) : 0,
     today: list.filter(x => !x.done && x.due === t).length, late: list.filter(x => !x.done && x.due && x.due < t).length };
+}
+// Progresso por período: a tarefa conta na data marcada; sem data, conta no dia em que foi criada
+function taskPeriods(){
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const sem = m < 6 ? 0 : 1;
+  const ranges = [
+    { key: 'week', label: 'Semana', from: isoDay(mon), to: isoDay(sun) },
+    { key: 'month', label: now.toLocaleDateString('pt-BR', { month: 'long' }).replace(/^./, c => c.toUpperCase()), from: isoDay(new Date(y, m, 1)), to: isoDay(new Date(y, m + 1, 0)) },
+    { key: 'sem', label: (sem + 1) + 'º semestre', from: isoDay(new Date(y, sem * 6, 1)), to: isoDay(new Date(y, sem * 6 + 6, 0)) }
+  ];
+  const dayOf = x => x.due || (x.created ? isoDay(new Date(x.created)) : '');
+  return ranges.map(r => ({ ...r, st: taskStats(state.tasks.filter(x => { const d = dayOf(x); return d && d >= r.from && d <= r.to; })) }));
+}
+function periodsHTML(){
+  return '<div class="tperiods">' + taskPeriods().map(p =>
+    '<div class="tper' + (p.st.total ? '' : ' none') + '" title="' + esc(p.label) + ': ' + (p.st.total ? p.st.done + ' de ' + p.st.total + ' feitas' : 'nenhuma tarefa') + '">' +
+      '<div class="tpl"><span>' + esc(p.label) + '</span><b>' + (p.st.total ? p.st.pct + '%' : '–') + '</b></div>' +
+      '<div class="tbar"><div class="tfill" style="width:' + p.st.pct + '%"></div></div>' +
+      '<small>' + (p.st.total ? p.st.done + ' de ' + p.st.total : 'sem tarefas') + '</small>' +
+    '</div>').join('') + '</div>';
 }
 function renderTaskCard(){
   const st = taskStats();
@@ -1615,7 +1637,7 @@ function renderTasks(){
   const st = taskStats();
   const head = h('div', 'thead');
   head.innerHTML = '<div class="tbig"><span class="ttitle">Tarefas</span></div><div class="tbar"><div class="tfill" style="width:' + st.pct + '%"></div></div>' +
-    '<div class="tline"><span class="tsub">' + (st.total ? st.done + ' de ' + st.total + ' feitas' : 'Escreva lá embaixo o que você precisa fazer') + '</span><div class="tright">' + (st.done ? '<button class="tclear" id="tclear">Limpar feitas</button>' : '') + '<span class="tpct">' + st.pct + '%</span></div></div>';
+    '<div class="tline"><span class="tsub">' + (st.total ? st.done + ' de ' + st.total + ' feitas' : 'Escreva lá embaixo o que você precisa fazer') + '</span><div class="tright">' + (st.done ? '<button class="tclear" id="tclear">Limpar feitas</button>' : '') + '<span class="tpct">' + st.pct + '%</span></div></div>' + (st.total ? periodsHTML() : '');
   wrap.appendChild(head);
   if (!list.length){
     const e = h('div', 'empty'); e.innerHTML = 'Nenhuma tarefa ainda.<br>Escreva na caixa lá embaixo e aperte Enter.'; wrap.appendChild(e);
