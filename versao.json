@@ -1,6 +1,6 @@
 {
-  "version": "3.15.0",
+  "version": "3.16.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "PDF no lugar das notas ou lado a lado, com anotações que apontam para a linha do PDF"
+  "notes": "ajuda completa no ícone ?, com tabelas, formatação, PDF e o prompt para pedir notas ao Claude"
 }
