@@ -507,3 +507,48 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .md tbody tr:last-child td{border-bottom:0}
 .md tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 2.5%,transparent)}
 .md td code,.md th code{white-space:nowrap}
+
+/* lápis no canto da tabela */
+.tbl{position:relative;max-width:100%}
+.tbledit{display:none}
+.feed .tbledit{display:grid;place-items:center;position:absolute;top:10px;right:5px;z-index:2;width:26px;height:24px;border-radius:6px;background:var(--raise);border:1px solid var(--line);color:var(--muted);opacity:0;transition:opacity .15s}
+.feed .tbl:hover .tbledit,.tbledit:focus-visible{opacity:1}
+.tbledit:hover{color:var(--strong);border-color:#7ef0c1}
+.tbledit svg{width:15px;height:15px}
+@media (hover:none){ .feed .tbledit{opacity:.9;width:32px;height:30px;top:4px;right:3px} }
+/* seletor de quadradinhos */
+.tpgrid{display:grid;grid-template-columns:repeat(10,22px);gap:3px;padding:2px 8px 8px;touch-action:none;outline:none;cursor:pointer}
+.tpgrid i{height:22px;border:1px solid color-mix(in srgb,var(--ink) 28%,transparent);border-radius:3px;pointer-events:none}
+.tpgrid i.on{background:rgba(126,240,193,.32);border-color:#7ef0c1}
+@media (hover:none){ .tpgrid{grid-template-columns:repeat(10,27px)} .tpgrid i{height:27px} }
+/* editor de tabela */
+#dlgTable{width:max-content;min-width:min(600px,96vw);max-width:96vw;max-height:92vh;overflow:hidden}
+#dlgTable[open]{display:flex;flex-direction:column}
+.tebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 20px 10px}
+.tebar .btn{padding:6px 12px}
+.testep{display:flex;align-items:center;gap:2px;padding:2px 4px 2px 10px;border-radius:6px;background:var(--side);border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.testep b{min-width:22px;text-align:center;color:var(--strong)}
+.testep button{width:28px;height:28px;border-radius:5px;font-size:18px;line-height:1;color:var(--ink)}
+.testep button:hover{background:var(--hover);color:#7ef0c1}
+.tegrid{overflow:auto;padding:0 20px 4px 8px;flex:1;min-height:0}
+.tegrid table{border-collapse:collapse}
+.tegrid td{padding:0;vertical-align:middle}
+.tecell{border:1px solid var(--line);min-width:120px;background:var(--side)}
+.tehead .tecell{background:var(--raise)}
+.tecell textarea{display:block;width:100%;min-width:120px;border:0;outline:none;background:none;resize:none;overflow:hidden;color:var(--ink);font:inherit;font-size:14.5px;line-height:1.35;padding:8px 10px}
+.tehead textarea{font-weight:700;color:var(--strong)}
+.tecell:focus-within{box-shadow:inset 0 0 0 2px #7ef0c1}
+.tehc button,.tehr button{display:grid;place-items:center;color:var(--faint);border-radius:4px;font-size:16px;line-height:1}
+.tehc button{width:100%;height:22px}
+.tehr button{width:24px;height:34px}
+.teaddc button{width:26px;height:100%;min-height:36px;margin-left:5px;border-radius:5px;color:var(--faint);background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.teaddc{height:1px}
+.teaddr button{width:100%;height:26px;margin-top:5px;border-radius:5px;color:var(--faint);background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.tegrid button:hover{background:var(--hover);color:#7ef0c1}
+.tegrid .menu button{height:auto}
+.tefoot{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;padding:12px 20px 18px}
+.tehint{flex:1;min-width:160px;font-size:12px;color:var(--faint)}
+@media (max-width:720px){ .tehint{display:none} .tebar{padding:6px 12px 8px;gap:6px} .tegrid{padding:0 10px 4px 2px} .tefoot{padding:10px 12px 14px} .tefoot .btn{padding:9px 11px;font-size:13px} .tehr button{height:40px} .tehc button{height:28px} }
+.feed .tbl th:last-child{padding-right:42px}
+@media (max-width:720px){ .testep{flex:1 1 45%;justify-content:flex-end} .testep span{flex:1} }
+.md td{height:2.4em}

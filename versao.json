@@ -1,6 +1,6 @@
 {
-  "version": "3.12.0",
+  "version": "3.13.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "tabelas nas notas; colar do Excel, Sheets ou do chat já vira tabela"
+  "notes": "inserir tabela pelos quadradinhos, como no Word, e editar pelo lápis no canto da tabela"
 }

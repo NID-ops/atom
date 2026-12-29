@@ -75,6 +75,8 @@ function inline(raw){
   t = t.replace(/==(.+?)==/g, '<mark>$1</mark>');
   return t.replace(/\u0001(\d+)\u0001/g, (m, i) => store[+i]);
 }
+const tblRow = r => r.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+const tblAlign = c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '';
 function md(src){
   const L = String(src).replace(/\r/g, '').split('\n');
   const out = [];
@@ -100,15 +102,14 @@ function md(src){
       continue;
     }
     if (isTable(i)){
-      const row = r => { const t = r.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1'); return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|')); };
-      const head = row(l), al = row(L[i + 1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '');
+      const row = tblRow, from = i, head = row(l), al = row(L[i + 1]).map(tblAlign);
       const td = (tag, c, k) => '<' + tag + (al[k] ? ' style="text-align:' + al[k] + '"' : '') + '>' + inline(c) + '</' + tag + '>';
       let html = '<div class="tblwrap"><table><thead><tr>' + head.map((c, k) => td('th', c, k)).join('') + '</tr></thead><tbody>';
       i += 2;
       while (i < L.length && L[i].trim() && /\|/.test(L[i]) && !isFence(L[i])){
         const r = row(L[i]); html += '<tr>' + head.map((x, k) => td('td', r[k] || '', k)).join('') + '</tr>'; i++;
       }
-      out.push(html + '</tbody></table></div>'); continue;
+      out.push('<div class="tbl"><button class="tbledit" data-from="' + from + '" data-to="' + i + '" title="Editar tabela" aria-label="Editar tabela">' + I.edit + '</button>' + html + '</tbody></table></div></div>'); continue;
     }
     if ((m = l.match(/^(#{1,3}) (.+)/))){ const n = m[1].length; out.push('<h' + n + '>' + inline(m[2]) + '</h' + n + '>'); i++; continue; }
     if ((m = l.match(/^-# (.+)/))){ out.push('<p class="sub">' + inline(m[1]) + '</p>'); i++; continue; }
@@ -922,6 +923,7 @@ feed.addEventListener('click', e => {
     lines[n] = lines[n].replace(/\[( |x|X)\]/, m => m === '[ ]' ? '[x]' : '[ ]');
     card.text = lines.join('\n'); save(); renderFeed({ keepScroll: true }); return;
   }
+  const te = e.target.closest('.tbledit'); if (te){ e.stopPropagation(); editTable(card, +te.dataset.from, +te.dataset.to); return; }
   const sp = e.target.closest('.spoiler'); if (sp){ sp.classList.toggle('open'); return; }
   const pic = e.target.closest('img[data-img]'); if (pic && !msgEl.classList.contains('editing')){ openLightbox(pic.src, pic.dataset.img); return; }
   const fsv = e.target.closest('[data-fsave]'); if (fsv){ e.stopPropagation(); saveFileCopy(fsv.dataset.fsave, card); return; }
@@ -937,8 +939,11 @@ feed.addEventListener('click', e => {
 });
 feed.addEventListener('dblclick', e => {
   const msgEl = e.target.closest('.msg');
-  if (!msgEl || e.target.closest('a,input,.spoiler,.tools,img,.edit-box')) return;
-  const f = findCard(msgEl.dataset.id); if (f){ getSelection().removeAllRanges(); editMsg(f.card); }
+  if (!msgEl || e.target.closest('a,input,.spoiler,.tools,img,.edit-box,.tbledit')) return;
+  const f = findCard(msgEl.dataset.id); if (!f) return;
+  getSelection().removeAllRanges();
+  const tb = e.target.closest('.tbl'), te = tb && tb.querySelector('.tbledit');
+  if (te) editTable(f.card, +te.dataset.from, +te.dataset.to); else editMsg(f.card);
 });
 feed.addEventListener('contextmenu', e => {
   const pic = e.target.closest('img[data-img]');
@@ -1374,7 +1379,11 @@ function openMenu(anchor, build){
   closeMenu();
   menu = h('div', 'menu');
   build(menu);
-  document.body.appendChild(menu);
+  const host = anchor instanceof Element && anchor.closest('dialog[open]');
+  (host || document.body).appendChild(menu);
+  menu.place = () => placeMenu(anchor); menu.place();
+}
+function placeMenu(anchor){
   const w = menu.offsetWidth, hh = menu.offsetHeight;
   let x, y;
   if (anchor instanceof Element){ const r = anchor.getBoundingClientRect(); x = r.right - w; y = r.bottom + 6; if (y + hh > innerHeight - 8) y = r.top - hh - 6; }
@@ -1391,8 +1400,9 @@ function item(parent, icon, label, fn, cls){
 const sep = p => p.appendChild(h('div', 'sep'));
 document.addEventListener('mousedown', e => { if (menu && !menu.contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu) closeMenu(); });
-addEventListener('resize', closeMenu);
-feed.addEventListener('scroll', closeMenu);
+const menuShift = () => { if (menu && menu.classList.contains('keep')) menu.place(); else closeMenu(); };
+addEventListener('resize', menuShift);
+feed.addEventListener('scroll', menuShift);
 
 function swatches(parent, current, pick, allowNone){
   const s = h('div', 'swatches');
@@ -1424,6 +1434,7 @@ function msgMenu(anchor, card){
     item(m, I.edit, 'Editar', () => editMsg(card));
     item(m, I.pin, card.pinned ? 'Desafixar' : 'Fixar no topo do tema', () => msgAction('pin', card));
     item(m, I.image, 'Anexar imagem ou arquivo', () => msgAction('img', card));
+    item(m, I_TABLE, 'Inserir tabela', () => addTableTo(card.id, anchor));
     item(m, I.copy, 'Copiar texto', () => copyText(card.text));
     sep(m);
     m.insertAdjacentHTML('beforeend', '<div class="mt">Cor da nota</div>');
@@ -1965,6 +1976,212 @@ $('btnTheme').addEventListener('click', () => {
 });
 
 /* ---------------- Diálogos ---------------- */
+/* ---------------- Tabelas: seletor de quadradinhos e editor ---------------- */
+const I_TABLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.8h17M3.5 14.6h17M9.3 9.8v9.7M14.9 9.8v9.7"/></svg>';
+function pickTable(anchor, cb){
+  const W = 10, H = 8;
+  openMenu(anchor, m => {
+    m.classList.add('keep');
+    m.innerHTML = '<div class="mt tplabel">Inserir tabela</div><div class="tpgrid" tabindex="0" aria-label="Escolha o tamanho da tabela">' + '<i></i>'.repeat(W * H) + '</div>';
+    const g = m.querySelector('.tpgrid'), lab = m.querySelector('.tplabel'), cells = [...g.children];
+    let c = 0, r = 0;
+    const paint = (nc, nr) => {
+      c = nc; r = nr;
+      cells.forEach((x, k) => x.classList.toggle('on', k % W < c && Math.floor(k / W) < r));
+      lab.textContent = c ? c + (c > 1 ? ' colunas' : ' coluna') + ' × ' + r + (r > 1 ? ' linhas' : ' linha') : 'Inserir tabela';
+    };
+    const at = e => {
+      const b = g.getBoundingClientRect();
+      if (e.clientX < b.left - 14 || e.clientX > b.right + 14 || e.clientY < b.top - 14 || e.clientY > b.bottom + 14) return paint(0, 0);
+      const f = (v, a, len, n) => Math.max(1, Math.min(n, Math.ceil((v - a) / len * n)));
+      paint(f(e.clientX, b.left, b.width, W), f(e.clientY, b.top, b.height, H));
+    };
+    const go = () => { if (!c) return; const a = c, b = r; closeMenu(); cb(b, a); };
+    m.addEventListener('mousedown', e => e.preventDefault());
+    g.addEventListener('pointerdown', e => { try { g.setPointerCapture(e.pointerId); } catch(_){} at(e); });
+    g.addEventListener('pointermove', at);
+    g.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') paint(0, 0); });
+    g.addEventListener('pointerup', e => { at(e); if (c) setTimeout(go, 0); });
+    g.addEventListener('keydown', e => {
+      const k = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+      if (k){ e.preventDefault(); paint(Math.max(1, Math.min(W, c + k[0])), Math.max(1, Math.min(H, r + k[1]))); }
+      else if (e.key === 'Enter'){ e.preventDefault(); go(); }
+    });
+  });
+}
+
+const TE = { rows: [], al: [], hist: [], start: '', cur: [0, 0], opt: null };
+const teJSON = () => JSON.stringify([TE.rows, TE.al]);
+const teOpen = () => $('dlgTable').open;
+function tblParse(raw){
+  const L = raw.split('\n'), rows = [tblRow(L[0]), ...L.slice(2).map(tblRow)];
+  const w = Math.max(...rows.map(r => r.length)), al = tblRow(L[1]).map(tblAlign);
+  return { rows: rows.map(r => Array.from({ length: w }, (x, k) => r[k] || '')), al: Array.from({ length: w }, (x, k) => al[k] || '') };
+}
+function tblMd(rows, al){
+  const line = r => '| ' + r.map(c => mdCell(c)).join(' | ') + ' |';
+  const seps = al.map(a => a === 'center' ? ':---:' : a === 'right' ? '---:' : '---');
+  return [line(rows[0]), '| ' + seps.join(' | ') + ' |', ...rows.slice(1).map(line)].join('\n');
+}
+// opt: { title, ok, alt, onOk(md), onAlt(md) }
+function openTableEditor(rows, al, opt){
+  Object.assign(TE, { rows, al, hist: [], cur: [0, 0], opt });
+  TE.start = teJSON();
+  $('teTitle').textContent = opt.title; $('teOk').textContent = opt.ok;
+  $('teAlt').hidden = !opt.alt; $('teAlt').textContent = opt.alt || '';
+  $('dlgTable').showModal(); teDraw(); teFocus(0, 0);
+}
+function teDraw(){
+  const { rows, al } = TE, w = al.length;
+  $('teRows').textContent = rows.length; $('teCols').textContent = w;
+  $('teUndo').disabled = !TE.hist.length;
+  $('teGrid').innerHTML = '<table><thead><tr><td class="tecorner"></td>' +
+    al.map((x, c) => '<td class="tehc"><button data-col="' + c + '" title="Opções da coluna" aria-label="Opções da coluna ' + (c + 1) + '">⋯</button></td>').join('') + '<td></td></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr class="' + (i ? '' : 'tehead') + '"><td class="tehr"><button data-row="' + i + '" title="Opções da linha" aria-label="Opções da linha ' + (i + 1) + '">⋮</button></td>' +
+      r.map((v, c) => '<td class="tecell"><textarea rows="1" spellcheck="true" data-r="' + i + '" data-c="' + c + '" style="text-align:' + (al[c] || 'left') + '"' + (i ? '' : ' placeholder="Título"') + '>' + esc(v) + '</textarea></td>').join('') +
+      (i ? '' : '<td class="teaddc" rowspan="' + rows.length + '"><button id="teAddC" title="Adicionar coluna" aria-label="Adicionar coluna">+</button></td>') + '</tr>').join('') +
+    '<tr><td></td><td class="teaddr" colspan="' + w + '"><button id="teAddR" title="Adicionar linha" aria-label="Adicionar linha">+</button></td></tr></tbody></table>';
+  $('teGrid').querySelectorAll('textarea').forEach(teSize);
+}
+function teSize(t){ t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+function teFocus(r, c){
+  const t = $('teGrid').querySelector('textarea[data-r="' + r + '"][data-c="' + c + '"]'); if (!t) return;
+  t.focus(); t.setSelectionRange(t.value.length, t.value.length); t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// toda mudança de estrutura passa por aqui, para o Desfazer funcionar
+function teDo(fn, focus){
+  TE.hist.push(teJSON()); if (TE.hist.length > 60) TE.hist.shift();
+  fn(TE.rows, TE.al); teDraw();
+  const [r, c] = focus || TE.cur; teFocus(Math.min(r, TE.rows.length - 1), Math.min(c, TE.al.length - 1));
+}
+const teAddRow = i => teDo(rows => rows.splice(i, 0, TE.al.map(() => '')), [i, 0]);
+const teAddCol = i => teDo((rows, al) => { rows.forEach(r => r.splice(i, 0, '')); al.splice(i, 0, ''); }, [0, i]);
+const teDelRow = i => { if (TE.rows.length > 1) teDo(rows => rows.splice(i, 1)); };
+const teDelCol = i => { if (TE.al.length > 1) teDo((rows, al) => { rows.forEach(r => r.splice(i, 1)); al.splice(i, 1); }); };
+const teSwap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
+function teUndo(){ if (!TE.hist.length) return; [TE.rows, TE.al] = JSON.parse(TE.hist.pop()); teDraw(); teFocus(Math.min(TE.cur[0], TE.rows.length - 1), Math.min(TE.cur[1], TE.al.length - 1)); }
+function teWrap(mark){
+  const t = $('teGrid').querySelector('textarea[data-r="' + TE.cur[0] + '"][data-c="' + TE.cur[1] + '"]'); if (!t) return;
+  let a = t.selectionStart, b = t.selectionEnd; if (a === b){ a = 0; b = t.value.length; }
+  const s = t.value.slice(a, b), n = mark.length; if (!s.trim()) return;
+  const on = s.length > 2 * n && s.startsWith(mark) && s.endsWith(mark) && (n > 1 || !s.startsWith('**') || s.startsWith('***'));
+  const v = on ? s.slice(n, -n) : mark + s.trim() + mark;
+  t.focus(); t.setRangeText(v, a, b, 'select'); t.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function teClose(){
+  if (!teOpen()) return;
+  if (teJSON() !== TE.start && !confirm('Fechar sem salvar as mudanças da tabela?')) return;
+  $('dlgTable').close('');
+}
+function teDone(alt){ const md = tblMd(TE.rows, TE.al), o = TE.opt; $('dlgTable').close(''); (alt ? o.onAlt : o.onOk)(md); }
+
+(() => {
+  const d = $('dlgTable'), g = $('teGrid');
+  let downOut = false;
+  d.addEventListener('mousedown', e => { downOut = e.target === d; });
+  d.addEventListener('click', e => { if (e.target === d){ e.stopImmediatePropagation(); if (downOut) teClose(); } }, true);
+  d.addEventListener('cancel', e => { e.preventDefault(); if (!menu) teClose(); });
+  d.addEventListener('keydown', e => {
+    if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); if (menu) closeMenu(); else teClose(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); teDone(); }
+  });
+  $('teX').addEventListener('click', teClose); $('teCancel').addEventListener('click', teClose);
+  $('teOk').addEventListener('click', () => teDone()); $('teAlt').addEventListener('click', () => teDone(true));
+  $('teUndo').addEventListener('click', teUndo);
+  $('teB').addEventListener('click', () => teWrap('**')); $('teI').addEventListener('click', () => teWrap('*'));
+  $('teRowM').addEventListener('click', () => teDelRow(TE.rows.length - 1)); $('teRowP').addEventListener('click', () => teAddRow(TE.rows.length));
+  $('teColM').addEventListener('click', () => teDelCol(TE.al.length - 1)); $('teColP').addEventListener('click', () => teAddCol(TE.al.length));
+  g.addEventListener('focusin', e => { const t = e.target.closest('textarea'); if (t) TE.cur = [+t.dataset.r, +t.dataset.c]; });
+  g.addEventListener('input', e => {
+    const t = e.target.closest('textarea'); if (!t) return;
+    if (/\n/.test(t.value)){ const p = t.selectionStart; t.value = t.value.replace(/\n/g, ' '); t.setSelectionRange(p, p); }
+    TE.rows[+t.dataset.r][+t.dataset.c] = t.value; teSize(t);
+  });
+  g.addEventListener('keydown', e => {
+    const t = e.target.closest('textarea'); if (!t || e.isComposing) return;
+    const r = +t.dataset.r, c = +t.dataset.c, R = TE.rows.length, C = TE.al.length;
+    if (e.key === 'Tab'){
+      const n = r * C + c + (e.shiftKey ? -1 : 1); if (n < 0) return;
+      e.preventDefault(); if (n >= R * C) teAddRow(R); else teFocus(Math.floor(n / C), n % C);
+    } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey){ e.preventDefault(); if (r + 1 < R) teFocus(r + 1, c); else teDo(rows => rows.push(TE.al.map(() => '')), [r + 1, c]); }
+    else if (e.key === 'ArrowDown' && r + 1 < R && t.selectionEnd === t.value.length){ e.preventDefault(); teFocus(r + 1, c); }
+    else if (e.key === 'ArrowUp' && r > 0 && t.selectionStart === 0 || e.key === 'ArrowUp' && r > 0 && t.selectionStart === t.value.length){ e.preventDefault(); teFocus(r - 1, c); }
+    else if ((e.ctrlKey || e.metaKey) && /^[bi]$/i.test(e.key)){ e.preventDefault(); teWrap(/b/i.test(e.key) ? '**' : '*'); }
+  });
+  // colar células do Excel ou do Sheets preenche a partir da célula atual
+  g.addEventListener('paste', e => {
+    const t = e.target.closest('textarea'); if (!t || !e.clipboardData) return;
+    const x = (e.clipboardData.getData('text/plain') || '').replace(/\r/g, '').replace(/\n+$/, '');
+    if (!/[\t\n]/.test(x)) return;
+    e.preventDefault();
+    const r0 = +t.dataset.r, c0 = +t.dataset.c, data = x.split('\n').map(l => l.split('\t'));
+    teDo((rows, al) => {
+      const w = c0 + Math.max(...data.map(l => l.length));
+      while (al.length < w){ al.push(''); rows.forEach(r => r.push('')); }
+      while (rows.length < r0 + data.length) rows.push(al.map(() => ''));
+      data.forEach((l, i) => l.forEach((v, k) => { rows[r0 + i][c0 + k] = v.trim(); }));
+    });
+  });
+  g.addEventListener('click', e => {
+    if (e.target.closest('#teAddC')) return teAddCol(TE.al.length);
+    if (e.target.closest('#teAddR')) return teAddRow(TE.rows.length);
+    const cb = e.target.closest('[data-col]'), rb = e.target.closest('[data-row]');
+    if (cb){
+      const i = +cb.dataset.col, n = TE.al.length;
+      openMenu(cb, m => {
+        item(m, '', 'Inserir coluna à esquerda', () => teAddCol(i)); item(m, '', 'Inserir coluna à direita', () => teAddCol(i + 1));
+        if (i > 0) item(m, '', 'Mover para a esquerda', () => teDo((rows, al) => { rows.forEach(r => teSwap(r, i, i - 1)); teSwap(al, i, i - 1); }));
+        if (i < n - 1) item(m, '', 'Mover para a direita', () => teDo((rows, al) => { rows.forEach(r => teSwap(r, i, i + 1)); teSwap(al, i, i + 1); }));
+        sep(m);
+        [['', 'Alinhar à esquerda'], ['center', 'Centralizar'], ['right', 'Alinhar à direita']].forEach(([a, l]) => item(m, '', l + (TE.al[i] === a ? '  ✓' : ''), () => teDo((rows, al) => { al[i] = a; })));
+        if (n > 1){ sep(m); item(m, I.trash, 'Excluir coluna', () => teDelCol(i), 'danger'); }
+      });
+    } else if (rb){
+      const i = +rb.dataset.row, n = TE.rows.length;
+      openMenu(rb, m => {
+        item(m, '', 'Inserir linha acima', () => teAddRow(i)); item(m, '', 'Inserir linha abaixo', () => teAddRow(i + 1));
+        if (i > 0) item(m, '', 'Mover para cima', () => teDo(rows => teSwap(rows, i, i - 1)));
+        if (i < n - 1) item(m, '', 'Mover para baixo', () => teDo(rows => teSwap(rows, i, i + 1)));
+        if (n > 1){ sep(m); item(m, I.trash, 'Excluir linha', () => teDelRow(i), 'danger'); }
+      });
+    }
+  });
+})();
+
+const blankTable = (r, c) => [Array.from({ length: r }, () => Array(c).fill('')), Array(c).fill('')];
+$('btnTable').addEventListener('mousedown', e => e.preventDefault());
+$('btnTable').addEventListener('click', () => {
+  const a = ta.selectionStart, b = ta.selectionEnd;   // a janela da tabela faz a caixa perder a posição do cursor
+  const put = md => { ta.focus(); ta.setSelectionRange(a, b); insertAtCursor(ta, md); };
+  pickTable($('btnTable'), (r, c) => openTableEditor(...blankTable(r, c), { title: 'Nova tabela', ok: 'Salvar nota', alt: 'Continuar escrevendo', onOk: md => { put(md); send(); }, onAlt: put }));
+});
+function saveCardText(card, text){ card.text = text; card.updated = Date.now(); pruneEmbeds(card); save(); renderFeed({ keepScroll: true }); }
+function addTableTo(id, anchor){
+  pickTable(anchor, (r, c) => openTableEditor(...blankTable(r, c), { title: 'Nova tabela', ok: 'Adicionar à nota', onOk: md => appendToCard(id, md) }));
+}
+function appendToCard(id, md){
+  const f = findCard(id);
+  if (!f){ insertAtCursor(ta, md); toast('A nota não existe mais. Deixei a tabela na caixa de escrever.'); return; }
+  saveCardText(f.card, (f.card.text.trim() ? f.card.text.replace(/\s+$/, '') + '\n\n' : '') + md);
+}
+function editTable(card, from, to){
+  const raw = card.text.split('\n').slice(from, to).join('\n'), t = tblParse(raw), id = card.id;
+  openTableEditor(t.rows, t.al, { title: 'Editar tabela', ok: 'Salvar tabela', alt: 'Excluir tabela', onAlt: () => {
+    const f = findCard(id), at = f ? f.card.text.indexOf(raw) : -1; if (at < 0) return;
+    const left = (f.card.text.slice(0, at) + f.card.text.slice(at + raw.length).replace(/^\n/, '')).trim();
+    if (!left && !(f.card.images || []).length) return deleteMsg(id);
+    const old = f.card.text; saveCardText(f.card, left);
+    toast('Tabela excluída', 'Desfazer', () => { const g = findCard(id); if (g) saveCardText(g.card, old); });
+  }, onOk: md => {
+    if (teJSON() === TE.start) return;
+    const f = findCard(id), L = f ? f.card.text.split('\n') : [];
+    if (f && L.slice(from, to).join('\n') === raw){ L.splice(from, to - from, md); return saveCardText(f.card, L.join('\n')); }
+    const at = f ? f.card.text.indexOf(raw) : -1;   // a nota mudou por outro aparelho enquanto a tabela estava aberta
+    if (at >= 0) return saveCardText(f.card, f.card.text.slice(0, at) + md + f.card.text.slice(at + raw.length));
+    appendToCard(id, md); if (f) toast('A nota mudou em outro aparelho. Coloquei sua tabela no final dela.');
+  } });
+}
+
 document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close('')));
 document.querySelectorAll('dialog:not(.lb)').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(''); }));
 
@@ -2664,6 +2881,7 @@ async function init(){
       if ($('lb').classList.contains('on')) return closeLightbox();
       if (menu) return closeMenu();
       const open = [...document.querySelectorAll('dialog[open]')];
+      if (teOpen()) return teClose();
       if (open.length) return open[open.length - 1].close('');
       if (editing) return editing.finish(false);
       if (pinsEl.classList.contains('on')) return closePins();

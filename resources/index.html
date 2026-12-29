@@ -48,6 +48,7 @@
         <div class="crow">
           <button class="ibtn" id="btnAttach" title="Anexar imagem ou arquivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg></button>
           <textarea id="ta" rows="1" spellcheck="true"></textarea>
+          <button class="ibtn" id="btnTable" title="Inserir tabela"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.8h17M3.5 14.6h17M9.3 9.8v9.7M14.9 9.8v9.7"/></svg></button>
           <button class="ibtn send" id="btnSend" title="Salvar nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></button>
         </div>
       </div>
@@ -138,6 +139,13 @@
       <button value="" class="cancel">Cancelar</button>
     </form>
   </div>
+</dialog>
+
+<dialog id="dlgTable">
+  <div class="dh"><h2 id="teTitle">Nova tabela</h2><button class="ibtn" id="teX" title="Fechar">✕</button></div>
+  <div class="tebar"><div class="testep"><span>Colunas</span><button id="teColM" aria-label="Tirar">−</button><b id="teCols"></b><button id="teColP" aria-label="Adicionar">+</button></div><div class="testep"><span>Linhas</span><button id="teRowM" aria-label="Tirar">−</button><b id="teRows"></b><button id="teRowP" aria-label="Adicionar">+</button></div><button class="btn" id="teB" title="Negrito (Ctrl + B)"><b>N</b></button><button class="btn" id="teI" title="Itálico (Ctrl + I)"><i>I</i></button><button class="btn" id="teUndo" title="Desfaz a última mudança de linhas ou colunas">Desfazer</button></div>
+  <div class="tegrid" id="teGrid"></div>
+  <div class="tefoot"><span class="tehint">Tab vai para a próxima célula · Enter desce · dá para colar células do Excel</span><button class="btn" id="teCancel">Cancelar</button><button class="btn" id="teAlt"></button><button class="btn primary" id="teOk"></button></div>
 </dialog>
 
 <div id="lb" class="lb" title="Clique para fechar"><img alt=""></div>
