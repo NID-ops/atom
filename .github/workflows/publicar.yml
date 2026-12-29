@@ -1,0 +1,91 @@
+name: Publicar versão
+
+# Gera o instalador do PC, atualiza o número da versão e manda gerar o app do celular
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Número da versão (ex.: 3.16.0)'
+        required: true
+        type: string
+      novidades:
+        description: 'O que mudou (aparece na faixa verde)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: publicar
+
+jobs:
+  pc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VER: ${{ inputs.versao }}
+      NOTAS: ${{ inputs.novidades }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Trocar o número da versão
+        run: |
+          set -euo pipefail
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versão inválida"; exit 1; }
+          OLD=$(jq -r .version versao.json)
+          if [ "$(printf '%s\n%s\n' "$OLD" "$VER" | sort -V | tail -1)" != "$VER" ] || [ "$OLD" = "$VER" ]; then
+            echo "A versão $VER precisa ser maior que $OLD"; exit 1
+          fi
+          OLDRE=${OLD//./\\.}
+          sed -i "s/\"version\": *\"$OLDRE\"/\"version\": \"$VER\"/" neutralino.config.json mobile/package.json
+          sed -i "s/$OLDRE/$VER/g" instalador/atom.nsi mobile/android/app/build.gradle
+          jq --arg v "$VER" --arg n "$NOTAS" '.version=$v | .notes=$n' versao.json > /tmp/versao.json
+          mv /tmp/versao.json versao.json
+          grep -q "\"$VER\"" neutralino.config.json
+          grep -q "\"$VER\"" mobile/package.json
+          grep -q "!define VER \"$VER\"" instalador/atom.nsi
+          grep -q "$VER" mobile/android/app/build.gradle
+          node --check resources/app.js
+
+      - name: Gerar o programa do Windows
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nsis > /dev/null
+          npm i -g @neutralinojs/neu > /dev/null
+          B="$RUNNER_TEMP/build"; mkdir -p "$B/tools"
+          cp -r resources neutralino.config.json "$B/"
+          cd "$B"
+          neu update
+          cp "$GITHUB_WORKSPACE/resources/js/neutralino.js" resources/js/neutralino.js
+          neu build --release --embed-resources --clean
+          cp "$GITHUB_WORKSPACE/instalador/seticon.mjs" tools/
+          cd tools && npm init -y > /dev/null && npm i resedit@2 pe-library@1 > /dev/null
+          node seticon.mjs "$B/dist/Atom/Atom-win_x64.exe" "$GITHUB_WORKSPACE/instalador/atom.ico" "$GITHUB_WORKSPACE/instalador/Atom.exe" "$VER"
+          cd "$GITHUB_WORKSPACE/instalador"
+          # confere se o programa leva mesmo o código desta versão
+          grep -a -q "HELP_PROMPT" Atom.exe
+          makensis -V2 atom.nsi
+          SIZE=$(stat -c %s Atom-Instalador.exe); echo "instalador: $SIZE bytes"
+          [ "$SIZE" -gt 1500000 ]
+          cp Atom-Instalador.exe ../download/Atom-Instalador.exe
+
+      - name: Guardar no GitHub
+        run: |
+          set -euo pipefail
+          git config user.name "Atom CI"
+          git config user.email "ci@users.noreply.github.com"
+          git add download/Atom-Instalador.exe instalador/atom.nsi mobile/package.json mobile/android/app/build.gradle neutralino.config.json versao.json
+          git status --short
+          git commit -m "Atom $VER: $NOTAS"
+          git push origin HEAD:main
+
+      - name: Gerar o app do celular
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run android.yml --ref main
