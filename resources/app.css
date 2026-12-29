@@ -498,3 +498,12 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .tper .tbar{height:6px;margin:6px 0 4px}
 .tper small{font:11px "Cascadia Mono",Consolas,monospace;color:var(--faint)}
 @media (max-width:720px){ .tperiods{gap:6px} .tper{padding:7px 8px 5px} .tpl{font-size:11px} }
+
+/* tabelas nas notas */
+.md .tblwrap{overflow-x:auto;margin:6px 0;max-width:100%;border:1px solid var(--line);border-radius:8px}
+.md table{border-collapse:collapse;font-size:.94em;min-width:100%}
+.md th,.md td{padding:7px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.md th{font-weight:700;background:color-mix(in srgb,var(--ink) 6%,transparent);white-space:nowrap}
+.md tbody tr:last-child td{border-bottom:0}
+.md tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 2.5%,transparent)}
+.md td code,.md th code{white-space:nowrap}

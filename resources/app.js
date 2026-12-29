@@ -86,7 +86,9 @@ function md(src){
   const isCheck = l => /^\s*[-*] \[( |x|X)\] /.test(l);
   const isList = l => /^\s*[-*•] /.test(l) && !isCheck(l);
   const isOl = l => /^\s*\d+[.)] /.test(l);
-  const isBlock = l => isFence(l) || isHead(l) || isSub(l) || isHr(l) || isQuote(l) || isCheck(l) || isList(l) || isOl(l);
+  const isSep = l => l.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const isTable = n => n + 1 < L.length && /\|/.test(L[n]) && isSep(L[n + 1]);
+  const isBlock = (l, n) => isFence(l) || isHead(l) || isSub(l) || isHr(l) || isQuote(l) || isCheck(l) || isList(l) || isOl(l) || (n !== undefined && isTable(n));
   let i = 0, m;
   while (i < L.length){
     const l = L[i];
@@ -96,6 +98,17 @@ function md(src){
       i++;
       out.push('<pre><button class="copycode" title="Copiar o bloco">Copiar</button><code>' + esc(buf.join('\n')) + '</code></pre>');
       continue;
+    }
+    if (isTable(i)){
+      const row = r => { const t = r.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1'); return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|')); };
+      const head = row(l), al = row(L[i + 1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '');
+      const td = (tag, c, k) => '<' + tag + (al[k] ? ' style="text-align:' + al[k] + '"' : '') + '>' + inline(c) + '</' + tag + '>';
+      let html = '<div class="tblwrap"><table><thead><tr>' + head.map((c, k) => td('th', c, k)).join('') + '</tr></thead><tbody>';
+      i += 2;
+      while (i < L.length && L[i].trim() && /\|/.test(L[i]) && !isFence(L[i])){
+        const r = row(L[i]); html += '<tr>' + head.map((x, k) => td('td', r[k] || '', k)).join('') + '</tr>'; i++;
+      }
+      out.push(html + '</tbody></table></div>'); continue;
     }
     if ((m = l.match(/^(#{1,3}) (.+)/))){ const n = m[1].length; out.push('<h' + n + '>' + inline(m[2]) + '</h' + n + '>'); i++; continue; }
     if ((m = l.match(/^-# (.+)/))){ out.push('<p class="sub">' + inline(m[1]) + '</p>'); i++; continue; }
@@ -127,7 +140,7 @@ function md(src){
     }
     if (!l.trim()){ out.push('<div class="gap"></div>'); i++; continue; }
     const buf = [inline(l)]; i++;
-    while (i < L.length && L[i].trim() && !isBlock(L[i])) { buf.push(inline(L[i])); i++; }
+    while (i < L.length && L[i].trim() && !isBlock(L[i], i)) { buf.push(inline(L[i])); i++; }
     out.push('<p>' + buf.join('<br>') + '</p>');
   }
   return out.join('');
@@ -477,6 +490,69 @@ async function addFiles(files){
     } catch(e){ toast('Não consegui anexar "' + f.name + '"'); }
   }
   return ids;
+}
+// Tabela copiada do Excel, Google Sheets ou de uma página: vira tabela no formato das notas
+function clipTable(e){
+  const cd = e.clipboardData; if (!cd) return '';
+  let rows = null;
+  const txt = cd.getData('text/plain') || '';
+  const lines = txt.replace(/\r/g, '').replace(/\n+$/, '').split('\n');
+  if (lines.length >= 2 && lines.every(l => l.includes('\t'))){
+    const n = lines[0].split('\t').length;
+    if (n >= 2 && lines.every(l => l.split('\t').length === n)) rows = lines.map(l => l.split('\t'));
+  }
+  if (rows) return mdTable(rows.map(r => r.map(c => mdCell(c))));
+  // trecho copiado de uma página (ex.: do chat) com tabela: converte tudo, mantendo negrito, títulos e listas
+  const html = cd.getData('text/html') || '';
+  if (/<table/i.test(html)){
+    const out = htmlToMd(new DOMParser().parseFromString(html, 'text/html').body).replace(/\n{3,}/g, '\n\n').trim();
+    if (out) return out;
+  }
+  return '';
+}
+const mdCell = c => String(c == null ? '' : c).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim() || ' ';
+function mdTable(rows){
+  const w = Math.max(...rows.map(r => r.length));
+  const line = r => '| ' + Array.from({ length: w }, (x, k) => r[k] || ' ').join(' | ') + ' |';
+  return [line(rows[0]), '| ' + Array(w).fill('---').join(' | ') + ' |', ...rows.slice(1).map(line)].join('\n');
+}
+function htmlToMd(node){
+  const inl = n => [...n.childNodes].map(c => {
+    if (c.nodeType === 3) return c.textContent.replace(/\s+/g, ' ');
+    if (c.nodeType !== 1) return '';
+    const t = c.tagName, x = inl(c);
+    if (/^(STRONG|B)$/.test(t)) return x.trim() ? '**' + x.trim() + '**' : x;
+    if (/^(EM|I)$/.test(t)) return x.trim() ? '*' + x.trim() + '*' : x;
+    if (t === 'CODE') return '`' + c.textContent + '`';
+    if (t === 'A' && /^https?:/.test(c.getAttribute('href') || '')) return '[' + x.trim() + '](' + c.getAttribute('href') + ')';
+    if (t === 'BR') return '\n';
+    return x;
+  }).join('');
+  const blk = n => [...n.childNodes].map(c => {
+    if (c.nodeType === 3) return c.textContent.trim() ? c.textContent.replace(/\s+/g, ' ') : '';
+    if (c.nodeType !== 1) return '';
+    const t = c.tagName;
+    if (/^H[1-6]$/.test(t)) return '\n\n' + '#'.repeat(Math.min(3, +t[1])) + ' ' + inl(c).trim() + '\n\n';
+    if (t === 'P') return '\n\n' + inl(c).trim() + '\n\n';
+    if (t === 'TABLE'){
+      const rows = [...c.querySelectorAll('tr')].map(tr => [...tr.children].filter(x => /^(TD|TH)$/.test(x.tagName)).map(x => mdCell(inl(x))));
+      return rows.length ? '\n\n' + mdTable(rows) + '\n\n' : '';
+    }
+    if (t === 'UL' || t === 'OL') return '\n\n' + [...c.children].filter(x => x.tagName === 'LI').map((li, k) => (t === 'OL' ? (k + 1) + '. ' : '- ') + inl(li).trim()).join('\n') + '\n\n';
+    if (t === 'PRE') return '\n\n```\n' + c.textContent.replace(/\n$/, '') + '\n```\n\n';
+    if (t === 'BLOCKQUOTE') return '\n\n' + inl(c).trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+    if (t === 'HR') return '\n\n---\n\n';
+    if (/^(DIV|SECTION|ARTICLE|MAIN|SPAN|BODY|TBODY)$/.test(t)) return blk(c);
+    return inl(c);
+  }).join('');
+  return blk(node);
+}
+function insertAtCursor(el, text){
+  const before = el.value.slice(0, el.selectionStart), after = el.value.slice(el.selectionEnd);
+  const t = (before && !before.endsWith('\n') ? '\n' : '') + text + (after.startsWith('\n') ? '' : '\n');
+  el.focus();
+  if (!document.execCommand('insertText', false, t)) el.setRangeText(t, el.selectionStart, el.selectionEnd, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function clipImages(e){
   const out = [];
@@ -1064,6 +1140,7 @@ function editMsg(card){
   th.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b){ imgs = imgs.filter(x => x !== b.dataset.rm); draw(); ta.focus(); } });
   hint.addEventListener('click', e => { const a = e.target.closest('[data-x]'); if (a) finish(a.dataset.x === 'save'); });
   ta.addEventListener('paste', async e => {
+    const tbl = clipTable(e); if (tbl){ e.preventDefault(); insertAtCursor(ta, tbl); return; }
     const files = clipImages(e); if (!files.length) return;
     if (!e.clipboardData.types.includes('text/plain')) e.preventDefault();
     imgs = imgs.concat(await addFiles(files)); draw();
@@ -1156,6 +1233,7 @@ ta.addEventListener('input', () => {
   if (had !== !!ta.value.trim()) renderSidebar();
 });
 ta.addEventListener('paste', async e => {
+  const tbl = clipTable(e); if (tbl){ e.preventDefault(); insertAtCursor(ta, tbl); return; }
   const files = clipImages(e); if (!files.length) return;
   if (!e.clipboardData.types.includes('text/plain')) e.preventDefault();
   addPending(await addFiles(files));

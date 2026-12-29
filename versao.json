@@ -1,6 +1,6 @@
 {
-  "version": "3.11.0",
+  "version": "3.12.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "tarefas: progresso da semana, do mês e do semestre"
+  "notes": "tabelas nas notas; colar do Excel, Sheets ou do chat já vira tabela"
 }
