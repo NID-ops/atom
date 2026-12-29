@@ -2390,23 +2390,105 @@ function editTable(card, from, to){
 document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close('')));
 document.querySelectorAll('dialog:not(.lb)').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(''); }));
 
+/* ---------------- Ajuda (ícone ?) ---------------- */
+const HELP_PROMPT = `Neste chat, vou pedir conteúdos para salvar no Atom, meu app de notas, que lê Markdown. Siga estas regras em todas as respostas com conteúdo para salvar:
+
+1. Entregue o conteúdo final em Markdown, dentro de um único bloco de código, pronto para copiar e colar.
+2. Comece com um título curto usando #, e separe as partes com ## ou ###. Não use níveis menores que ###.
+3. Use **negrito** só no que é importante: valores, nomes de menus e avisos. Use ==marca-texto== no máximo uma ou duas vezes, para o ponto mais crítico.
+4. Use passos numerados para procedimentos, listas com - para itens e - [ ] para tarefas. Escreva os passos numerados em linhas seguidas, sem linha em branco entre eles e sem listas dentro de listas.
+5. Use tabelas simples para parâmetros, comparações e dados, com a unidade no título da coluna.
+6. Não use HTML, LaTeX, diagramas nem blocos de código dentro da nota. Escreva fórmulas e unidades em texto normal (ex.: µm, °C, Ti2Cu, HV0,5).
+7. Seja direto: a nota é para consulta rápida.
+8. Não invente dados. Se faltar um valor, escreva [conferir]. Se usar uma fonte, coloque o link no final.
+9. Se um fluxograma ou desenho for importante, avise fora do bloco, para eu pedir em um documento e exportar em PDF.
+
+Fora do bloco, escreva no máximo duas frases. Se eu só fizer uma pergunta ou quiser conversar, responda normalmente, sem o bloco. Quando eu disser "formato Atom", transforme em nota o que acabamos de discutir.
+
+Se entendeu, responda apenas: "Pronto, o que você quer anotar?"`;
 const HELP = [
+  ['# Título grande'], ['## Título médio'], ['### Título pequeno'], ['-# texto miúdo'],
   ['**negrito**'], ['*itálico*'], ['__sublinhado__'], ['~~riscado~~'], ['==marca-texto=='],
-  ['{verde}texto verde{/}'], ['{azul}texto azul{/}'], ['||spoiler||  (clique para revelar)', '||spoiler||'], ['`código`'],
-  ['# Título grande'], ['## Título médio'], ['-# texto pequeno'], ['> citação'], ['- item de lista'], ['1. item numerado'],
-  ['- [ ] tarefa\n- [x] tarefa feita', '- [ ] tarefa\n- [x] tarefa feita'], ['[nome do link](https://exemplo.com)'], ['```\nbloco de código\n```']
+  ['{verde}texto verde{/}'], ['||spoiler||  (clique para revelar)', '||spoiler||'], ['`código`'],
+  ['- item\n- outro item'], ['1. primeiro passo\n2. segundo passo'], ['- [ ] a fazer\n- [x] feito'],
+  ['> citação'], ['---'], ['[nome do link](https://exemplo.com)'], ['```\nbloco de código\n```']
 ];
-$('helpBody').innerHTML =
-  '<ul class="tips" style="margin:4px 0 14px"><li><b>Jeito fácil:</b> selecione um trecho enquanto escreve (ou numa nota) e use a barrinha que aparece. Não precisa decorar nada abaixo.</li></ul>' +
-  HELP.map(([src, r]) => '<div class="help-row"><code>' + esc(src) + '</code><div class="md">' + md(r || src) + '</div></div>').join('') +
-  '<ul class="tips">' +
-  '<li><b>Enter</b> salva a nota, <b>Shift + Enter</b> pula linha. Ctrl + B, Ctrl + I e Ctrl + U também funcionam.</li>' +
-  '<li><b>Seta para cima</b> com a caixa vazia edita a sua última nota. Dois cliques numa nota também editam.</li>' +
-  '<li><b>Imagens:</b> Ctrl + V, arrastar o arquivo para a janela ou o botão + ao lado da caixa.</li>' +
-  '<li><b>Botão direito</b> numa nota mostra todas as opções. Para mover, arraste pelo átomo até um tema.</li>' +
-  '<li><b>Ctrl + K</b> busca em todos os temas. <b>Alt + seta</b> troca de tema.</li></ul>';
-$('helpBody').addEventListener('click', e => { const s = e.target.closest('.spoiler'); if (s) s.classList.toggle('open'); });
-$('btnHelp').addEventListener('click', () => $('dlgHelp').showModal());
+const helpRows = list => list.map(([src, r]) => '<div class="help-row"><code>' + esc(src) + '</code><div class="md">' + md(r || src) + '</div></div>').join('');
+const helpMd = t => '<div class="md">' + md(t) + '</div>';
+const HELP_TBL = '| Parâmetro | Valor |\n|---|---|\n| Bico (°C) | **210** |\n| Mesa (°C) | 60 |';
+const HELP_TABS = [
+  ['Começar', () => helpMd(`## Escrever
+- Escreva na caixa lá embaixo e aperte **Enter** para salvar
+- **Shift + Enter** pula linha
+- **Seta para cima**, com a caixa vazia, edita a sua última nota
+- Dois cliques numa nota também editam
+## Organizar
+- O **+** no alto da lista cria temas e categorias
+- Arraste a nota pelo átomo até um tema para mudar ela de lugar
+- **Botão direito** na nota mostra tudo: fixar, cor, mover, inserir tabela, copiar e apagar
+- As notas fixadas ficam no alfinete, no alto da tela
+## Encontrar
+- **Ctrl + K** busca em todos os temas, também pelo nome dos arquivos
+- **Alt + seta** para cima ou para baixo troca de tema
+## Tarefas
+- Clique em **Tarefas** no alto da lista, escreva e aperte **Enter**
+- Clique em **Sem data** para escolher o dia
+- **Adicionar etapa** divide a tarefa em partes, e cada etapa feita conta na porcentagem`)],
+  ['Texto', () => helpMd('**Jeito fácil:** selecione um trecho enquanto escreve, ou numa nota já salva, e use a barrinha que aparece. Não precisa decorar os códigos.\n**Atalhos:** Ctrl + B negrito, Ctrl + I itálico, Ctrl + U sublinhado.') +
+    '<div class="help-row help-head"><b>Você escreve</b><b>Fica assim</b></div>' + helpRows(HELP) +
+    helpMd('\n**Cores:** ' + TC_NAMES.map(c => '{' + c + '}' + c + '{/}').join(', ') + '. Use o nome da cor entre chaves, como no exemplo do verde.\n**Passos numerados:** escreva um embaixo do outro. Uma linha em branco no meio faz a contagem voltar para o 1.')],
+  ['Tabelas', () => helpMd(`## Montar do zero
+1. Clique no ícone de tabela, no canto direito da caixa de escrever
+2. Escolha o tamanho nos quadradinhos
+3. Preencha: **Tab** vai para a próxima célula e **Enter** desce
+4. Clique em **Salvar nota**, ou em **Continuar escrevendo** para pôr mais texto junto
+## Colar pronta
+- **Do Claude:** clique em **Copiar** na resposta e cole aqui
+- **Do Excel ou Google Sheets:** copie as células e cole
+## Mudar depois
+- Clique no **lápis** no canto da tabela
+- O **−** e o **+** mudam o número de colunas e linhas
+- Os três pontinhos inserem, movem ou excluem uma linha ou coluna
+- Para pôr uma tabela numa nota pronta: **botão direito** e **Inserir tabela**
+## Escrever na mão`) + '<div class="help-row help-top"><code>' + esc(HELP_TBL) + '</code>' + helpMd(HELP_TBL) + '</div>'],
+  ['Arquivos e PDF', () => helpMd(`## Anexar
+- Use o **+** da caixa de escrever, arraste o arquivo para a janela ou cole com **Ctrl + V**
+- Vale imagem, PDF, Word, Excel e qualquer outro arquivo de até **25 MB**
+- Clique no cartão para abrir, ou na setinha para salvar uma cópia
+## Ler PDF aqui dentro
+- Clique no cartão do PDF: ele abre no lugar das notas, com a caixa de escrever embaixo
+- O ícone de duas colunas mostra o PDF ao lado das notas (só no computador)
+- O botão de meio círculo troca entre fundo escuro e cores originais
+## Anotar uma linha do PDF
+1. Selecione o trecho no PDF
+2. Clique em **Anotar este trecho**
+3. Escreva a anotação e aperte **Enter**
+
+A nota ganha uma etiqueta que abre o PDF naquele ponto. Para citar só a página, use o ícone de corrente.
+## Fluxogramas e desenhos
+Eles se perdem quando colados como texto. Exporte o documento em **PDF** e anexe.`)],
+  ['Pedir ao Claude', () => helpMd(`Com este prompt, o Claude responde já no formato do Atom.
+1. Copie o prompt e mande como **primeira mensagem** de um chat novo
+2. Peça o que quiser, por exemplo: "ficha de parâmetros de PLA"
+3. Clique em **Copiar** no bloco que ele gerar
+4. Cole na caixa de escrever do Atom e aperte **Enter**
+
+Se já estiver conversando, escreva **"formato Atom"** no final e ele transforma a conversa em nota.`) +
+    '<button class="btn primary" id="helpCopy">Copiar prompt</button><pre class="help-prompt">' + esc(HELP_PROMPT) + '</pre>']
+];
+let helpTab = 0;
+function drawHelp(i){
+  helpTab = i;
+  $('helpTabs').innerHTML = HELP_TABS.map(([n], k) => '<button role="tab" aria-selected="' + (k === i) + '" data-h="' + k + '">' + n + '</button>').join('');
+  $('helpBody').innerHTML = HELP_TABS[i][1](); $('helpBody').scrollTop = 0;
+  $('helpBody').querySelectorAll('input[type=checkbox]').forEach(x => { x.disabled = true; });
+}
+$('helpTabs').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (!b) return; drawHelp(+b.dataset.h); const n = $('helpTabs').children[helpTab]; n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'center' }); });
+$('helpBody').addEventListener('click', e => {
+  const s = e.target.closest('.spoiler'); if (s) s.classList.toggle('open');
+  const c = e.target.closest('#helpCopy'); if (c) copyText(HELP_PROMPT).then(() => { c.textContent = 'Copiado ✓'; setTimeout(() => { c.textContent = 'Copiar prompt'; }, 1500); });
+});
+$('btnHelp').addEventListener('click', () => { drawHelp(helpTab); $('dlgHelp').showModal(); });
 
 // Configurações
 function drawAvatarSetting(){ $('setAvatarPrev').innerHTML = avatarHTML(); $('btnAvatarDel').hidden = !state.avatar; }

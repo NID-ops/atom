@@ -592,3 +592,18 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .pdfref{color:#ffb4ac;background:rgba(229,83,75,.16);border-radius:4px;padding:1px 6px;cursor:pointer;font-weight:600;font-size:.94em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .pdfref:hover{background:rgba(229,83,75,.3)}
 .main.pdfside .chint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Ajuda (ícone ?) */
+#dlgHelp{width:min(720px,96vw)}
+.helptabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.helptabs::-webkit-scrollbar{display:none}
+.helptabs button{padding:8px 12px 10px;font-weight:600;font-size:14px;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent;flex-shrink:0}
+.helptabs button:hover{color:var(--strong)}
+.helptabs button[aria-selected="true"]{color:var(--strong);border-bottom-color:var(--accent)}
+#helpBody{height:min(66vh,620px);max-height:none;padding-top:12px}
+#helpBody .tbledit{display:none}
+#helpBody .help-head{color:var(--muted);font-size:13px;padding-top:14px}
+#helpBody .help-top{align-items:start;border-bottom:0}
+.help-prompt{margin:12px 0 0;padding:12px 14px;background:var(--code);border:1px solid var(--line);border-radius:8px;font:13px/1.55 "Segoe UI",system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#helpCopy{margin-top:12px}
+@media (max-width:720px){ .helptabs{padding:4px 8px 0} #helpBody{height:70vh;padding:10px 14px 18px} #helpBody .help-row{gap:10px} }
