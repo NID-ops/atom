@@ -58,6 +58,7 @@ function inline(raw){
   const keep = html => { store.push(html); return '\u0001' + (store.length - 1) + '\u0001'; };
   let t = esc(raw);
   t = t.replace(/`([^`\n]+)`/g, (m, c) => keep('<code>' + c + '</code>'));
+  t = t.replace(/\[([^\]]+)\]\(pdf:(arq_[\w.-]+#[\w.-]*)\)/g, (m, txt, ref) => keep('<span class="pdfref" role="link" tabindex="0" data-ref="' + ref + '" title="Abrir o PDF neste ponto">' + txt + '</span>'));
   t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, txt, url) => keep('<a href="' + url + '" rel="noopener">' + txt + '</a>'));
   t = t.replace(/https?:\/\/[^\s<\u0001]+/g, m => {
     const trail = (m.match(/[.,;:!?)]+$/) || [''])[0];
@@ -631,12 +632,25 @@ $('imgIn').addEventListener('change', async () => { const cb = imgCb; imgCb = nu
 /* ---------------- Leitor de PDF (pdf.js, sem internet) ---------------- */
 const PV = { lib: null, doc: null, task: null, id: '', card: null, zoom: 1, n: 0, io: null };
 const pvOn = () => $('pv').classList.contains('on');
-async function openPdf(id, card){
-  closePdf(); const n = ++PV.n;
-  Object.assign(PV, { id, card, zoom: 1 });
+// Lado a lado (PDF à direita das notas) só quando há largura; senão o PDF fica no lugar das notas, com a caixa de escrever embaixo
+const pvWide = () => $('main').offsetWidth >= 860;
+const pvSide = () => !!settings.pdfSide && pvWide();
+function pvPlace(){
+  const m = $('main'), on = pvOn(), side = on && pvSide();
+  m.classList.toggle('pdfin', on && !side); m.classList.toggle('pdfside', side);
+  if (side) m.style.setProperty('--pvw', Math.round(Math.max(360, Math.min(m.offsetWidth - 380, m.offsetWidth * (settings.pdfW || .5)))) + 'px');
+  $('pvSplit').hidden = !pvWide(); $('pvSplit').classList.toggle('on', side);
+  $('pvSplit').title = side ? 'Usar a área toda das notas' : 'Ver lado a lado com as notas';
+}
+function pvLeave(){ if (pvOn() && !pvSide()) closePdf(); }   // ao ir para outro lugar, as notas voltam a aparecer
+async function openPdf(id, card, ref){
+  if (pvOn() && PV.id === id && PV.doc){ if (ref) pvGo(ref); return; }
+  const was = pvOn(), top = was ? PV.feedTop : feed.scrollTop;
+  closePdf(true); const n = ++PV.n;
+  Object.assign(PV, { id, card, zoom: 1, feedTop: top, sent: false, go: ref || null, mark: null });
   $('pvName').textContent = fileInfo(id, card).n; $('pvPage').textContent = '';
   $('pvBody').innerHTML = '<div class="pvmsg">Abrindo…</div>';
-  $('pv').classList.toggle('dark', settings.pdfDark !== false); $('pv').classList.add('on'); $('pvBody').focus();
+  $('pv').classList.toggle('dark', settings.pdfDark !== false); $('pv').classList.add('on'); pvPlace();
   try {
     if (!PV.lib){
       const base = new URL('js/pdf/', document.baseURI).href;
@@ -646,7 +660,7 @@ async function openPdf(id, card){
     if (n !== PV.n) return;
     PV.task = PV.lib.getDocument({ data, isEvalSupported: false, standardFontDataUrl: PV.base + 'fonts/' });
     const doc = await PV.task.promise; if (n !== PV.n) return;
-    PV.doc = doc; await pvLayout();
+    PV.doc = doc; await pvLayout(); if (PV.go){ const g = PV.go; PV.go = null; pvGo(g); }
   } catch(e){
     if (n !== PV.n) return;
     diag('pdf', String(e && (e.name + ' ' + e.message)));
@@ -654,8 +668,10 @@ async function openPdf(id, card){
     $('pvAlt').addEventListener('click', () => openFile(id, card, true));
   }
 }
-function closePdf(){
-  PV.n++; $('pv').classList.remove('on'); $('pvBody').innerHTML = '';
+function closePdf(swap){
+  const was = pvOn(), inPlace = $('main').classList.contains('pdfin');
+  PV.n++; $('pv').classList.remove('on'); $('pvBody').innerHTML = ''; $('pvQuote').hidden = true;
+  if (swap !== true){ pvPlace(); if (was && inPlace) feed.scrollTop = PV.sent ? feed.scrollHeight : PV.feedTop; }
   if (PV.io) PV.io.disconnect(); if (PV.task) PV.task.destroy().catch(() => {});
   PV.io = PV.task = PV.doc = null;
 }
@@ -671,7 +687,7 @@ async function pvLayout(){
   PV.io = new IntersectionObserver(es => es.forEach(e => {
     const d = e.target;
     if (e.isIntersecting){ if (!d.dataset.ok){ d.dataset.ok = 1; pvPage(d).catch(x => diag('pdf page', String(x))); } }
-    else if (doc.numPages > 12 && d.dataset.ok){ delete d.dataset.ok; d.replaceChildren(); }   // documentos longos não enchem a memória
+    else if (doc.numPages > 12 && d.dataset.ok){ delete d.dataset.ok; delete d.dataset.txt; d.replaceChildren(); }   // documentos longos não enchem a memória
   }), { root: body, rootMargin: '900px 0px' });
   [...wrap.children].forEach(d => PV.io.observe(d)); pvCount();
 }
@@ -688,6 +704,7 @@ async function pvPage(d){
   const txt = h('div', 'textLayer'); txt.style.setProperty('--scale-factor', scale);
   d.replaceChildren(light, dark, txt);
   await new PV.lib.TextLayer({ textContentSource: page.streamTextContent(), container: txt, viewport: vp }).render();
+  d.dataset.txt = 1; pvMark(d);
   for (const a of await page.getAnnotations()){
     if (a.subtype !== 'Link' || !/^https?:/.test(a.url || '')) continue;
     const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect), l = h('a', 'pvlink'); l.href = a.url; l.rel = 'noopener'; l.title = a.url;
@@ -719,17 +736,96 @@ function pvDark(src, ops, vp){
 }
 function pvCount(){
   const b = $('pvBody'), mid = b.getBoundingClientRect().top + b.clientHeight / 3, ps = [...b.querySelectorAll('.pvpage')]; if (!ps.length) return;
-  const at = ps.filter(p => p.getBoundingClientRect().top <= mid).length || 1; $('pvPage').textContent = at + ' de ' + ps.length;
+  PV.at = ps.filter(p => p.getBoundingClientRect().top <= mid).length || 1; $('pvPage').textContent = PV.at + ' de ' + ps.length;
 }
+const pvNow = () => PV.at || 1;
 function pvZoom(z){ z = Math.max(.5, Math.min(4, z)); if (!PV.doc || z === PV.zoom) return; PV.zoom = z; pvLayout(); }
 $('pvBody').addEventListener('scroll', pvCount, { passive: true });
 $('pvBody').addEventListener('wheel', e => { if (e.ctrlKey){ e.preventDefault(); pvZoom(PV.zoom + (e.deltaY < 0 ? .15 : -.15)); } }, { passive: false });
 $('pvIn').addEventListener('click', () => pvZoom(PV.zoom + .25)); $('pvOut').addEventListener('click', () => pvZoom(PV.zoom - .25));
 $('pvTone').addEventListener('click', () => { settings.pdfDark = $('pv').classList.toggle('dark'); saveSettings(); });
 $('pvSave').addEventListener('click', () => saveFileCopy(PV.id, PV.card)); $('pvExt').addEventListener('click', () => openFile(PV.id, PV.card, true));
-$('pvX').addEventListener('click', closePdf);
-document.addEventListener('keydown', e => { if (pvOn() && e.key === 'Escape'){ e.stopPropagation(); e.preventDefault(); closePdf(); } }, true);
-{ let t = 0, w = innerWidth; addEventListener('resize', () => { if (!PV.doc || innerWidth === w) return; w = innerWidth; clearTimeout(t); t = setTimeout(() => PV.doc && pvLayout(), 200); }); }
+/* ---- citar um trecho do PDF: página, linha e link que volta para o ponto exato ---- */
+const pvSpans = d => [...d.querySelectorAll('.textLayer span:not(.markedContent)')].filter(x => x.textContent.trim());
+// linha = trechos na mesma altura, na ordem de leitura do PDF (em duas colunas, a contagem segue para a segunda)
+function pvLines(spans){
+  let y = null, hh = 0, n = 0;
+  return spans.map(x => {
+    const r = x.getBoundingClientRect(), b = r.top + r.height / 2;
+    if (y === null || Math.abs(b - y) > Math.max(hh, r.height) * .5){ n++; y = b; hh = r.height; }
+    return n;
+  });
+}
+function pvSelection(){
+  const sel = getSelection(); if (!pvOn() || !sel.rangeCount || sel.isCollapsed) return null;
+  const rg = sel.getRangeAt(0); if (!$('pvBody').contains(rg.commonAncestorContainer)) return null;
+  const text = sel.toString().replace(/\s+/g, ' ').trim(); if (!text) return null;
+  for (const d of $('pvBody').querySelectorAll('.pvpage[data-txt]')){
+    if (!rg.intersectsNode(d)) continue;
+    const spans = pvSpans(d), hit = [];
+    spans.forEach((x, i) => {
+      if (!rg.intersectsNode(x)) return;
+      if (x.contains(rg.startContainer) && rg.startOffset >= x.textContent.length || x.contains(rg.endContainer) && rg.endOffset === 0 && rg.endContainer !== rg.startContainer) return;
+      hit.push(i);
+    });
+    if (!hit.length) continue;
+    const ln = pvLines(spans), a = hit[0], b = hit[hit.length - 1];
+    return { p: +d.dataset.p, l1: ln[a], l2: ln[b], a, b, text };
+  }
+  return null;
+}
+const pvWhere = x => 'p. ' + x.p + (x.l1 ? (x.l2 > x.l1 ? ', linhas ' + x.l1 + ' a ' + x.l2 : ', linha ' + x.l1) : '');
+function pvCite(x){
+  if (state.view === 'tasks' || searchTerm) openChannel(state.active);
+  const name = fileInfo(PV.id, PV.card).n.replace(/[\[\]()*_~|`]/g, ' ').replace(/\s+/g, ' ').trim();
+  const link = '[' + name + ' · ' + pvWhere(x) + '](pdf:' + PV.id + '#' + x.p + (x.l1 ? '.' + x.l1 + '-' + x.l2 + '.' + x.a + '-' + x.b : '') + ')';
+  const q = x.text ? '> ' + (x.text.length > 400 ? x.text.slice(0, 400).trim() + '…' : x.text) + '\n' : '';
+  ta.setSelectionRange(ta.value.length, ta.value.length); insertAtCursor(ta, link + '\n' + q);
+  ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollTop = ta.scrollHeight;
+  getSelection().rangeCount && $('pvBody').contains(getSelection().anchorNode) && getSelection().removeAllRanges(); $('pvQuote').hidden = true; ta.focus();
+}
+function pvSelUpdate(){
+  const x = pvSelection(), b = $('pvQuote'); PV.sel = x || (document.activeElement === b ? PV.sel : null);
+  b.hidden = !x; if (x) b.textContent = 'Anotar este trecho (' + pvWhere(x) + ')';
+}
+{ let t = 0; document.addEventListener('selectionchange', () => { if (!pvOn()) return; clearTimeout(t); t = setTimeout(pvSelUpdate, 120); }); }
+$('pvQuote').addEventListener('mousedown', e => e.preventDefault());
+$('pvQuote').addEventListener('click', () => { const x = pvSelection() || PV.sel; if (x) pvCite(x); });
+$('pvRef').addEventListener('click', () => { if (PV.doc) pvCite({ p: pvNow() }); });
+// abre a partir de um link da nota: rola até a página e destaca as linhas
+// rola só o leitor (scrollIntoView mexeria na janela inteira)
+function pvScroll(el, off){ const b = $('pvBody'); b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - off; }
+function pvGo(ref){
+  const m = String(ref).match(/^(\d+)(?:\.\d+-\d+\.(\d+)-(\d+))?$/); if (!m) return;
+  const d = $('pvBody').querySelector('.pvpage[data-p="' + m[1] + '"]'); if (!d) return;
+  $('pvBody').querySelectorAll('.pvhit').forEach(x => x.classList.remove('pvhit'));
+  PV.mark = { p: +m[1], a: m[2] ? +m[2] : null, b: +m[3], go: true };
+  pvScroll(d, 8); if (d.dataset.txt) pvMark(d);
+}
+function pvMark(d){
+  const k = PV.mark; if (!k || k.p !== +d.dataset.p || k.a === null) return;
+  const hit = pvSpans(d).slice(k.a, k.b + 1); hit.forEach(x => x.classList.add('pvhit'));
+  if (k.go && hit[0]){ k.go = false; pvScroll(hit[0], $('pvBody').clientHeight / 3); }
+}
+function openRef(ref){
+  const [id, at] = ref.split('#');
+  if (!IMG.has(id)) return toast('Este PDF não está mais nas notas, ou ainda está vindo da sincronia');
+  let card = null; state.columns.forEach(c => c.cards.forEach(k => { if (k.files && k.files[id]) card = k; }));
+  openPdf(id, card, at);
+}
+document.addEventListener('click', e => { const r = e.target.closest('.pdfref'); if (r && !e.target.closest('.result')){ e.preventDefault(); e.stopPropagation(); openRef(r.dataset.ref); } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('pdfref')){ e.preventDefault(); openRef(e.target.dataset.ref); } });
+$('pvSplit').addEventListener('click', () => { settings.pdfSide = !settings.pdfSide; saveSettings(); const inPlace = pvSide(); pvPlace(); if (inPlace) feed.scrollTop = PV.sent ? feed.scrollHeight : PV.feedTop; });
+// divisória arrastável
+$('pvGrip').addEventListener('pointerdown', e => {
+  e.preventDefault(); const g = $('pvGrip'); g.setPointerCapture(e.pointerId);
+  const mv = ev => { const r = $('main').getBoundingClientRect(); settings.pdfW = Math.max(.25, Math.min(.75, (r.right - ev.clientX) / r.width)); pvPlace(); };
+  const up = () => { g.removeEventListener('pointermove', mv); saveSettings(); };
+  g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up, { once: true }); g.addEventListener('pointercancel', up, { once: true });
+});
+$('pvX').addEventListener('click', () => closePdf());
+document.addEventListener('keydown', e => { if (pvOn() && e.key === 'Escape' && !menu && !editing && !document.querySelector('dialog[open]') && !$('lb').classList.contains('on') && !(/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.value)){ e.stopPropagation(); e.preventDefault(); closePdf(); } }, true);
+{ let t = 0, w = 0; new ResizeObserver(() => { const x = $('pvBody').clientWidth; if (!PV.doc || !x || Math.abs(x - w) < 2) return; w = x; clearTimeout(t); t = setTimeout(() => PV.doc && pvLayout(), 180); }).observe($('pvBody')); addEventListener('resize', () => { if (pvOn()) pvPlace(); }); }
 
 function openLightbox(src, id){ const img = $('lb').querySelector('img'); img.src = src; img.dataset.img = id || ''; $('lb').classList.add('on'); }
 const closeLightbox = () => $('lb').classList.remove('on');
@@ -847,6 +943,7 @@ function renderSidebar(){
   renderTaskCard();
 }
 function openChannel(id, opts = {}){
+  pvLeave();
   stashDraft();
   state.active = id; state.view = ''; save();
   if (searchTerm && !opts.keepSearch) { searchTerm = ''; $('q').value = ''; }
@@ -1094,6 +1191,7 @@ async function copyText(text){
   }
 }
 function jumpTo(id){
+  pvLeave();
   const el = feed.querySelector('.msg[data-id="' + id + '"]'); if (!el) return;
   stick = false;
   el.scrollIntoView({ block: 'center' });
@@ -1369,6 +1467,7 @@ function send(){
   delete pending[state.active]; delete drafts[state.active]; saveDrafts();
   ta.value = ''; autosize(ta); drawPending(); hideBar();
   save(); renderAll({ toBottom: true });
+  if (pvOn() && !pvSide()){ PV.sent = true; toast('Nota salva em #' + col.name, 'Ver', closePdf); }
 }
 
 /* ---------------- Arrastar ---------------- */
@@ -1720,6 +1819,7 @@ mainEl.addEventListener('keydown', e => {
 const q = $('q');
 let searchTimer;
 q.addEventListener('input', () => {
+  if (q.value) pvLeave();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     const v = q.value.trim();
@@ -1806,6 +1906,7 @@ function renderTaskCard(){
   $('tcard').classList.toggle('active', state.view === 'tasks' && !searchTerm);
 }
 function openTasks(){
+  pvLeave();
   stashDraft();
   state.view = 'tasks'; save();
   if (searchTerm){ searchTerm = ''; $('q').value = ''; }
@@ -2982,7 +3083,6 @@ async function init(){
     const CapApp = window.Capacitor.Plugins.App;
     try { APP_VERSION = (await CapApp.getInfo()).version; } catch(e){}
     CapApp.addListener('backButton', () => {
-      if (pvOn()) return closePdf();
       if ($('lb').classList.contains('on')) return closeLightbox();
       if (menu) return closeMenu();
       const open = [...document.querySelectorAll('dialog[open]')];
@@ -2990,6 +3090,7 @@ async function init(){
       if (open.length) return open[open.length - 1].close('');
       if (editing) return editing.finish(false);
       if (pinsEl.classList.contains('on')) return closePins();
+      if (pvOn() && !$('app').classList.contains('show-side')) return closePdf();
       if (!$('app').classList.contains('show-side')) return $('app').classList.add('show-side');
       CapApp.minimizeApp();
     });

@@ -1,6 +1,6 @@
 {
-  "version": "3.14.0",
+  "version": "3.15.0",
   "url": "https://github.com/NID-ops/atom/raw/main/download/Atom-Instalador.exe",
   "apk": "https://github.com/NID-ops/atom/releases/latest/download/Atom.apk",
-  "notes": "abra PDFs dentro do Atom, com fundo escuro e fluxogramas no lugar certo"
+  "notes": "PDF no lugar das notas ou lado a lado, com anotações que apontam para a linha do PDF"
 }

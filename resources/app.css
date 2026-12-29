@@ -554,7 +554,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .md td{height:2.4em}
 
 /* leitor de PDF */
-.pv{position:fixed;inset:0;z-index:94;display:none;flex-direction:column;background:var(--deep)}
+.pv{display:none;position:relative;flex-direction:column;flex:1;min-height:0;min-width:0;background:var(--deep)}
 .pv.on{display:flex}
 .pvtop{display:flex;align-items:center;gap:4px;padding:8px 12px 8px 18px;background:var(--side);border-bottom:1px solid var(--line);flex-shrink:0}
 .pvtop b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--strong)}
@@ -574,3 +574,21 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .textLayer span.markedContent{top:0;height:0}
 .textLayer ::selection{background:rgba(88,150,255,.4)}
 @media (max-width:720px){ .pvtop{padding:6px 4px 6px 12px;gap:0} .pvtop #pvSave,.pvtop .pvz{display:none} .pvpages{gap:8px;padding:8px 0 20px} }
+
+/* PDF no lugar das notas, ou lado a lado */
+.main.pdfin .feed{display:none}
+.main.pdfin .composer{padding-top:12px}
+.main.pdfside{padding-right:var(--pvw)}
+.main.pdfside .pv{position:absolute;top:0;right:0;bottom:0;width:var(--pvw);border-left:1px solid var(--line);z-index:20}
+.main.pdfside .pvtop{height:52px}
+.main.pdfside .pins{right:calc(var(--pvw) + 12px);width:min(420px,calc(100% - var(--pvw) - 24px))}
+.pvgrip{display:none;position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5;touch-action:none}
+.pvgrip:hover{background:linear-gradient(90deg,transparent 3px,#7ef0c1 3px 5px,transparent 5px)}
+.main.pdfside .pvgrip{display:block}
+#pvSplit.on{color:#7ef0c1}
+#pvSplit[hidden],.pvquote[hidden]{display:none}
+.pvquote{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;white-space:nowrap;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.textLayer .pvhit{background:rgba(255,196,60,.36);border-radius:2px;box-shadow:0 0 0 2px rgba(255,196,60,.36)}
+.pdfref{color:#ffb4ac;background:rgba(229,83,75,.16);border-radius:4px;padding:1px 6px;cursor:pointer;font-weight:600;font-size:.94em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.pdfref:hover{background:rgba(229,83,75,.3)}
+.main.pdfside .chint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
