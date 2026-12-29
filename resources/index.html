@@ -148,6 +148,16 @@
   <div class="tefoot"><span class="tehint">Tab vai para a próxima célula · Enter desce · dá para colar células do Excel</span><button class="btn" id="teCancel">Cancelar</button><button class="btn" id="teAlt"></button><button class="btn primary" id="teOk"></button></div>
 </dialog>
 
+<div id="pv" class="pv" role="dialog" aria-label="Leitor de PDF">
+  <div class="pvtop"><b id="pvName"></b><span id="pvPage"></span>
+    <button class="ibtn" id="pvOut" title="Diminuir">−</button><span id="pvZoom" class="pvz">100%</span><button class="ibtn" id="pvIn" title="Aumentar">+</button>
+    <button class="ibtn" id="pvTone" title="Trocar entre fundo escuro e cores originais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17Z" fill="currentColor"/></svg></button>
+    <button class="ibtn" id="pvSave" title="Salvar uma cópia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></button>
+    <button class="ibtn" id="pvExt" title="Abrir em outro programa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+    <button class="ibtn" id="pvX" title="Fechar (Esc)">✕</button></div>
+  <div class="pvbody" id="pvBody" tabindex="-1"></div>
+</div>
+
 <div id="lb" class="lb" title="Clique para fechar"><img alt=""></div>
 
 <script src="js/neutralino.js"></script>

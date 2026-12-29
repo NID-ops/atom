@@ -584,8 +584,9 @@ function thumbHTML(id){
   return '<div class="thumb fthumb" title="' + esc(f.n) + '"><span class="fic" style="--fc:' + c + '">' + k + '</span><small>' + esc(f.n) + '</small><button data-rm="' + id + '" title="Remover">' + I.trash + '</button></div>';
 }
 // Abrir um anexo no programa padrão do aparelho
-async function openFile(id, card){
+async function openFile(id, card, outside){
   if (!IMG.has(id)) return toast('Esse arquivo ainda está vindo da sincronia');
+  if (!outside && /\.pdf$/i.test(id)) return openPdf(id, card);
   const name = safeName(fileInfo(id, card).n);
   try {
     if (NATIVE){
@@ -627,6 +628,109 @@ async function saveFileCopy(id, card){
 let imgCb = null;
 function pickImages(cb){ imgCb = cb; $('imgIn').value = ''; $('imgIn').click(); }
 $('imgIn').addEventListener('change', async () => { const cb = imgCb; imgCb = null; const ids = await addFiles($('imgIn').files); if (cb) cb(ids); });
+/* ---------------- Leitor de PDF (pdf.js, sem internet) ---------------- */
+const PV = { lib: null, doc: null, task: null, id: '', card: null, zoom: 1, n: 0, io: null };
+const pvOn = () => $('pv').classList.contains('on');
+async function openPdf(id, card){
+  closePdf(); const n = ++PV.n;
+  Object.assign(PV, { id, card, zoom: 1 });
+  $('pvName').textContent = fileInfo(id, card).n; $('pvPage').textContent = '';
+  $('pvBody').innerHTML = '<div class="pvmsg">Abrindo…</div>';
+  $('pv').classList.toggle('dark', settings.pdfDark !== false); $('pv').classList.add('on'); $('pvBody').focus();
+  try {
+    if (!PV.lib){
+      const base = new URL('js/pdf/', document.baseURI).href;
+      PV.lib = await import(base + 'pdf.js'); PV.lib.GlobalWorkerOptions.workerSrc = base + 'worker.js'; PV.base = base;
+    }
+    const data = new Uint8Array(await (await fetch(IMG.get(id))).arrayBuffer());
+    if (n !== PV.n) return;
+    PV.task = PV.lib.getDocument({ data, isEvalSupported: false, standardFontDataUrl: PV.base + 'fonts/' });
+    const doc = await PV.task.promise; if (n !== PV.n) return;
+    PV.doc = doc; await pvLayout();
+  } catch(e){
+    if (n !== PV.n) return;
+    diag('pdf', String(e && (e.name + ' ' + e.message)));
+    $('pvBody').innerHTML = '<div class="pvmsg">' + (e && e.name === 'PasswordException' ? 'Este PDF tem senha.' : 'Não consegui mostrar este PDF aqui.') + '<br><button class="btn" id="pvAlt">Abrir em outro programa</button></div>';
+    $('pvAlt').addEventListener('click', () => openFile(id, card, true));
+  }
+}
+function closePdf(){
+  PV.n++; $('pv').classList.remove('on'); $('pvBody').innerHTML = '';
+  if (PV.io) PV.io.disconnect(); if (PV.task) PV.task.destroy().catch(() => {});
+  PV.io = PV.task = PV.doc = null;
+}
+async function pvLayout(){
+  const n = PV.n, doc = PV.doc, body = $('pvBody'), keep = body.scrollHeight ? body.scrollTop / body.scrollHeight : 0;
+  if (PV.io) PV.io.disconnect();
+  const first = await doc.getPage(1); if (n !== PV.n || PV.doc !== doc) return;
+  const fit = Math.min(body.clientWidth - (innerWidth < 720 ? 12 : 48), 900), v1 = first.getViewport({ scale: 1 });
+  const wrap = h('div', 'pvpages'); PV.scale = fit / v1.width * PV.zoom;
+  for (let i = 1; i <= doc.numPages; i++){ const d = h('div', 'pvpage'); d.dataset.p = i; d.style.width = v1.width * PV.scale + 'px'; d.style.height = v1.height * PV.scale + 'px'; wrap.appendChild(d); }
+  body.replaceChildren(wrap); body.scrollTop = keep * body.scrollHeight;
+  $('pvZoom').textContent = Math.round(PV.zoom * 100) + '%';
+  PV.io = new IntersectionObserver(es => es.forEach(e => {
+    const d = e.target;
+    if (e.isIntersecting){ if (!d.dataset.ok){ d.dataset.ok = 1; pvPage(d).catch(x => diag('pdf page', String(x))); } }
+    else if (doc.numPages > 12 && d.dataset.ok){ delete d.dataset.ok; d.replaceChildren(); }   // documentos longos não enchem a memória
+  }), { root: body, rootMargin: '900px 0px' });
+  [...wrap.children].forEach(d => PV.io.observe(d)); pvCount();
+}
+async function pvPage(d){
+  const n = PV.n, scale = PV.scale, page = await PV.doc.getPage(+d.dataset.p), vp = page.getViewport({ scale });
+  const stale = () => n !== PV.n || scale !== PV.scale || !d.dataset.ok || !d.isConnected;
+  if (stale()) return;
+  d.style.width = vp.width + 'px'; d.style.height = vp.height + 'px';
+  const k = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt(16e6 / (vp.width * vp.height)));
+  const light = document.createElement('canvas'); light.width = Math.round(vp.width * k); light.height = Math.round(vp.height * k); light.className = 'pvl';
+  await page.render({ canvasContext: light.getContext('2d', { willReadFrequently: true }), viewport: vp, transform: [k, 0, 0, k, 0, 0] }).promise;
+  if (stale()) return;
+  const dark = pvDark(light, await page.getOperatorList(), page.getViewport({ scale: scale * k })); if (stale()) return;
+  const txt = h('div', 'textLayer'); txt.style.setProperty('--scale-factor', scale);
+  d.replaceChildren(light, dark, txt);
+  await new PV.lib.TextLayer({ textContentSource: page.streamTextContent(), container: txt, viewport: vp }).render();
+  for (const a of await page.getAnnotations()){
+    if (a.subtype !== 'Link' || !/^https?:/.test(a.url || '')) continue;
+    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect), l = h('a', 'pvlink'); l.href = a.url; l.rel = 'noopener'; l.title = a.url;
+    Object.assign(l.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' }); d.appendChild(l);
+  }
+}
+// Versão escura da página. Fotos (MEV, por exemplo) ficam com as cores originais; só páginas, textos e desenhos de fundo claro escurecem.
+function pvDark(src, ops, vp){
+  const O = PV.lib.OPS, mul = PV.lib.Util.transform, c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.className = 'pvd';
+  const g = c.getContext('2d'); g.filter = 'invert(.88) hue-rotate(180deg)'; g.drawImage(src, 0, 0); g.filter = 'none';
+  let m = vp.transform; const st = [], sg = src.getContext('2d');
+  ops.fnArray.forEach((f, i) => {
+    const a = ops.argsArray[i];
+    if (f === O.save) st.push(m); else if (f === O.restore) m = st.pop() || m;
+    else if (f === O.transform) m = mul(m, a);
+    else if (f === O.paintFormXObjectBegin){ st.push(m); if (a && a[0]) m = mul(m, a[0]); }
+    else if (f === O.paintFormXObjectEnd) m = st.pop() || m;
+    else if (f === O.paintImageXObject || f === O.paintInlineImageXObject){
+      const xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]], ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
+      const x = Math.max(0, Math.floor(Math.min(...xs))), y = Math.max(0, Math.floor(Math.min(...ys)));
+      const w = Math.min(c.width, Math.ceil(Math.max(...xs))) - x, hh = Math.min(c.height, Math.ceil(Math.max(...ys))) - y;
+      if (w < 4 || hh < 4) return;
+      const px = sg.getImageData(x, y, w, hh).data, step = Math.max(1, Math.floor(w * hh / 20000)) * 4; let clear = 0, all = 0;
+      for (let j = 0; j < px.length; j += step){ all++; if (Math.min(px[j], px[j + 1], px[j + 2]) > 205) clear++; }
+      if (clear / all < .6) g.drawImage(src, x, y, w, hh, x, y, w, hh);
+    }
+  });
+  return c;
+}
+function pvCount(){
+  const b = $('pvBody'), mid = b.getBoundingClientRect().top + b.clientHeight / 3, ps = [...b.querySelectorAll('.pvpage')]; if (!ps.length) return;
+  const at = ps.filter(p => p.getBoundingClientRect().top <= mid).length || 1; $('pvPage').textContent = at + ' de ' + ps.length;
+}
+function pvZoom(z){ z = Math.max(.5, Math.min(4, z)); if (!PV.doc || z === PV.zoom) return; PV.zoom = z; pvLayout(); }
+$('pvBody').addEventListener('scroll', pvCount, { passive: true });
+$('pvBody').addEventListener('wheel', e => { if (e.ctrlKey){ e.preventDefault(); pvZoom(PV.zoom + (e.deltaY < 0 ? .15 : -.15)); } }, { passive: false });
+$('pvIn').addEventListener('click', () => pvZoom(PV.zoom + .25)); $('pvOut').addEventListener('click', () => pvZoom(PV.zoom - .25));
+$('pvTone').addEventListener('click', () => { settings.pdfDark = $('pv').classList.toggle('dark'); saveSettings(); });
+$('pvSave').addEventListener('click', () => saveFileCopy(PV.id, PV.card)); $('pvExt').addEventListener('click', () => openFile(PV.id, PV.card, true));
+$('pvX').addEventListener('click', closePdf);
+document.addEventListener('keydown', e => { if (pvOn() && e.key === 'Escape'){ e.stopPropagation(); e.preventDefault(); closePdf(); } }, true);
+{ let t = 0, w = innerWidth; addEventListener('resize', () => { if (!PV.doc || innerWidth === w) return; w = innerWidth; clearTimeout(t); t = setTimeout(() => PV.doc && pvLayout(), 200); }); }
+
 function openLightbox(src, id){ const img = $('lb').querySelector('img'); img.src = src; img.dataset.img = id || ''; $('lb').classList.add('on'); }
 const closeLightbox = () => $('lb').classList.remove('on');
 $('lb').addEventListener('contextmenu', e => { e.preventDefault(); const img = $('lb').querySelector('img'); imgMenu({ x: e.clientX, y: e.clientY }, img.src, img.dataset.img, true); });
@@ -2878,6 +2982,7 @@ async function init(){
     const CapApp = window.Capacitor.Plugins.App;
     try { APP_VERSION = (await CapApp.getInfo()).version; } catch(e){}
     CapApp.addListener('backButton', () => {
+      if (pvOn()) return closePdf();
       if ($('lb').classList.contains('on')) return closeLightbox();
       if (menu) return closeMenu();
       const open = [...document.querySelectorAll('dialog[open]')];
